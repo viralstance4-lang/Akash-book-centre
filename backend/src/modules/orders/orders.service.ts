@@ -3,11 +3,12 @@ import razorpay from "../../config/razorpay";
 import AppError from "../../lib/AppError";
 import logger from "../../config/logger";
 import prisma from "../../lib/prisma";
+import { spiralChargeFor } from "../../lib/spiralCharge";
 import { sendAdminOrderNotification, sendInvoiceNotification, sendOrderInvoice } from "../../lib/email";
 import { generateInvoiceNumber, generateInvoicePdf } from "../../lib/invoice";
 import { ShippingService, PACKAGING_WEIGHT_KG } from "../shipping/shipping.service";
 import { DistanceService, STORE_LOCATION } from "../shipping/distance.service";
-import { validateCoupon } from "../coupons/coupons.service";
+import { applyCoupon, releaseCouponForOrder } from "../coupons/coupons.service";
 
 type ShippingAddress = { name: string; phone: string; line1: string; line2?: string; city: string; state: string; pincode: string };
 
@@ -41,9 +42,10 @@ export const placeOrder = async (
 
   if (paymentMethod === "COD") {
     const shippingSettings = await ShippingService.getShippingSettings();
-    if (!shippingSettings.isCodEnabled) {
-      throw new AppError("Cash on Delivery is currently unavailable. Please use online payment.", 400, "COD_NOT_ALLOWED");
-    }
+    const blocked = ShippingService.codBlockReason(shippingSettings, {
+      lat: customerLatitude, lng: customerLongitude, pincode: shippingAddress.pincode,
+    });
+    if (blocked) throw new AppError(blocked, 400, "COD_NOT_ALLOWED");
   }
 
   if ((hasPrintBook || hasSpiralBinding) && paymentMethod === "COD") {
@@ -54,14 +56,15 @@ export const placeOrder = async (
   }
 
   const siteSettings = await prisma.siteSettings.findFirst();
-  const spiralBindingPrice = Number(siteSettings?.spiralBindingPrice ?? 30);
+  // Every copy is bound separately, so the charge applies per copy. bindingExtra on an order item is the total for its line.
+  const bindingExtraFor = (item: (typeof cart.items)[number]) =>
+    item.bindingType === "SPIRAL" ? spiralChargeFor(item.book, siteSettings?.spiralBindingPrice) * item.quantity : 0;
 
   const totalAmount = cart.items.reduce(
     (total, item) => {
-      const bindingExtra = item.bindingType === "SPIRAL" ? spiralBindingPrice : 0;
       return total
         .plus(new Prisma.Decimal(item.book.price).mul(item.quantity))
-        .plus(new Prisma.Decimal(bindingExtra));
+        .plus(new Prisma.Decimal(bindingExtraFor(item)));
     },
     new Prisma.Decimal(0),
   );
@@ -116,12 +119,17 @@ export const placeOrder = async (
   // ── Coupon ─────────────────────────────────────────────────────────────
   // Re-validated here (not trusted from an earlier /coupons/validate preview call)
   // so a stale, expired, or since-exhausted code can't be smuggled into an order.
-  let appliedCoupon: Awaited<ReturnType<typeof validateCoupon>>["coupon"] | undefined;
+  let appliedCoupon: Awaited<ReturnType<typeof applyCoupon>>["coupon"] | undefined;
   let couponDiscount = new Prisma.Decimal(0);
   if (couponCode) {
-    const couponResult = await validateCoupon(couponCode, totalAmount.toNumber(), userId);
+    const couponResult = await applyCoupon(
+      couponCode, userId, cart.items.map((i) => ({ bookId: i.bookId, quantity: i.quantity, price: i.book.price })),
+    );
     appliedCoupon = couponResult.coupon;
-    couponDiscount = new Prisma.Decimal(couponResult.discount);
+    couponDiscount = couponResult.discount;
+    // Razorpay can't charge less than ₹1
+    if (paymentMethod === "ONLINE")
+      couponDiscount = Prisma.Decimal.min(couponDiscount, Prisma.Decimal.max(totalAmount.plus(deliveryCharge).minus(1), 0));
   }
 
   // No extra discount for paying online — customer pays exactly the billed total.
@@ -144,7 +152,7 @@ export const placeOrder = async (
         "[RAZORPAY] Order creation failed",
       );
       throw new AppError(
-        "Online payment is not available right now. Please use Cash on Delivery.",
+        "Online payment is not available right now. Please try again in a few minutes.",
         400,
         "PAYMENT_GATEWAY_ERROR",
       );
@@ -183,7 +191,7 @@ export const placeOrder = async (
         quantity: item.quantity,
         priceAtPurchase: item.book.price,
         bindingType: item.bindingType ?? "NONE",
-        bindingExtra: item.bindingType === "SPIRAL" ? spiralBindingPrice : 0,
+        bindingExtra: bindingExtraFor(item),
       })),
     });
 
@@ -209,7 +217,7 @@ export const placeOrder = async (
 
     if (appliedCoupon) {
       // Guarded by usedCount < maxUses (re-checked here, not just at the earlier
-      // validateCoupon call) so two concurrent orders can't both slip through on
+      // applyCoupon call) so two concurrent orders can't both slip through on
       // the coupon's last remaining use.
       const couponUpdate = await tx.coupon.updateMany({
         where: {
@@ -256,6 +264,7 @@ export const placeOrder = async (
       orderId: result.id,
       items: result.items.map((i) => ({
         title: i.book.title,
+        imageUrl: i.book.coverImageUrl,
         quantity: i.quantity,
         price: Number(i.priceAtPurchase),
         bindingType: (i as any).bindingType ?? "NONE",
@@ -291,6 +300,7 @@ export const placeOrder = async (
             shippingAddress,
             items: result.items.map((i) => ({
               name:        i.book.title,
+              imageUrl:    i.book.coverImageUrl,
               quantity:    i.quantity,
               unitPrice:   Number(i.priceAtPurchase),
               bindingType: (i as any).bindingType ?? "NONE",
@@ -393,6 +403,7 @@ const cancelOrderInternal = async (order: NonNullable<Awaited<ReturnType<typeof 
         ? { status: "REFUNDED", razorpayRefundId: refundId, refundStatus, refundedAt: new Date() }
         : { status: "FAILED" },
     });
+    await releaseCouponForOrder(tx, orderId);
     return tx.order.update({ where: { id: orderId }, data: { status: "CANCELLED" }, include: { items: { include: { book: { select: { id: true, title: true, author: true, coverImageUrl: true, stock: true } } } }, payment: true } });
   });
 };
@@ -466,7 +477,11 @@ export const updateOrderStatus = async (orderId: string, status: string) => {
 export const deleteOrder = async (orderId: string) => {
   const order = await prisma.order.findUnique({ where: { id: orderId } });
   if (!order) throw new AppError("Order not found", 404, "ORDER_NOT_FOUND");
-  return prisma.order.delete({ where: { id: orderId } });
+  return prisma.$transaction(async (tx) => {
+    // Never paid or fulfilled, so the customer keeps their coupon
+    if (order.status === "PENDING") await releaseCouponForOrder(tx, orderId);
+    return tx.order.delete({ where: { id: orderId } });
+  });
 };
 
 export const resendOrderInvoice = async (orderId: string) => {
@@ -500,6 +515,7 @@ export const resendOrderInvoice = async (orderId: string) => {
     shippingAddress,
     items: (order.items as any[]).map((i) => ({
       name:         i.book.title,
+      imageUrl:     i.book.coverImageUrl,
       quantity:     i.quantity,
       unitPrice:    Number(i.priceAtPurchase),
       bindingType:  i.bindingType ?? "NONE",
@@ -516,6 +532,7 @@ export const resendOrderInvoice = async (orderId: string) => {
     orderId:       order.id,
     items: (order.items as any[]).map((i) => ({
       title:        i.book.title,
+      imageUrl:     i.book.coverImageUrl,
       quantity:     i.quantity,
       price:        Number(i.priceAtPurchase),
       bindingType:  i.bindingType ?? "NONE",

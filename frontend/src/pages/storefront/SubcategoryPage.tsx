@@ -1,15 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Layers3 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { getBooks } from "../../api/books.api";
+import { getAllBooks } from "../../api/books.api";
 import { getCategories, type Category, type Subcategory } from "../../api/categories.api";
 import { addToCart, getCart } from "../../api/cart.api";
-import CategorySidebar from "../../components/ui/CategorySidebar";
 import ProductListingGrid from "../../components/ui/ProductListingGrid";
+import SubcategorySidebar from "../../components/ui/SubcategorySidebar";
 import { getErrorMessage, useToast, ToastViewport } from "../../components/ui/Toast";
 import { useAuthStore } from "../../store/auth.store";
 import type { Book } from "../../types";
-import { optimizeImage } from "../../utils/cloudinaryImage";
 
 export default function SubcategoryPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -21,7 +20,6 @@ export default function SubcategoryPage() {
   const { data: catsData, isLoading: catsLoading } = useQuery({ queryKey: ["categories"], queryFn: getCategories });
   const categories: Category[] = catsData?.data ?? [];
 
-  let categorySlug: string | undefined;
   let categoryName    = "";
   let subcategory: Subcategory | undefined;
   let parentCategory: Category | undefined;
@@ -29,7 +27,6 @@ export default function SubcategoryPage() {
   for (const cat of categories) {
     const sub = cat.subcategories.find((s) => s.slug === slug);
     if (sub) {
-      categorySlug    = cat.slug;
       categoryName    = cat.name;
       subcategory     = sub;
       parentCategory  = cat;
@@ -42,7 +39,7 @@ export default function SubcategoryPage() {
 
   const { data: booksData, isLoading: booksLoading } = useQuery({
     queryKey: ["books-subcategory", slug],
-    queryFn:  () => getBooks({ subcategory: slug, limit: 200 }),
+    queryFn:  () => getAllBooks({ subcategory: slug }),
     enabled:  !!slug,
   });
 
@@ -73,17 +70,8 @@ export default function SubcategoryPage() {
   if (catsLoading) {
     return (
       <div className={outerClass}>
-        {/* Category sidebar skeleton */}
-        <aside className="w-[60px] sm:w-[72px] shrink-0 border-r border-gray-100 bg-white">
-          {Array.from({ length: 7 }).map((_, i) => (
-            <div key={i} className="flex flex-col items-center gap-1.5 px-2 py-2.5">
-              <div className="h-10 w-10 animate-pulse rounded-xl bg-black/8" />
-              <div className="h-2 w-9 animate-pulse rounded bg-black/8" />
-            </div>
-          ))}
-        </aside>
         {/* Subcategory sidebar skeleton */}
-        <aside className="w-[72px] sm:w-[90px] shrink-0 border-r border-gray-100 bg-white">
+        <aside className="w-[80px] sm:w-[104px] shrink-0 border-r border-gray-100 bg-white">
           {Array.from({ length: 7 }).map((_, i) => (
             <div key={i} className="flex flex-col items-center gap-1.5 px-2 py-3">
               <div className="h-11 w-11 animate-pulse rounded-xl bg-black/8" />
@@ -106,7 +94,6 @@ export default function SubcategoryPage() {
   if (!subcategory) {
     return (
       <div className={outerClass}>
-        <CategorySidebar />
         <div className="flex-1 flex items-center justify-center py-20">
           <div className="text-center px-4">
             <p className="font-serif text-2xl text-text-primary">Subcategory not found</p>
@@ -119,11 +106,10 @@ export default function SubcategoryPage() {
     );
   }
 
-  // ── 3-panel layout (same structure as CategoryPage blinkit layout) ─────────────
+  // ── Same layout as CategoryPage: subcategories left, books right ─────────────
   return (
     <div className={outerClass}>
       <ToastViewport toast={toast} />
-      <CategorySidebar activeCategorySlug={categorySlug} />
 
       <div className="flex-1 flex flex-col min-w-0">
         {/* Parent category name header */}
@@ -134,35 +120,7 @@ export default function SubcategoryPage() {
         <div className="flex flex-1">
           {/* Subcategory sidebar — sibling subcategories, current one highlighted */}
           {siblingSubcategories.length > 0 && (
-            <aside className="w-[72px] sm:w-[90px] shrink-0 sticky top-[125px] sm:top-16 self-start max-h-[calc(100vh-125px)] sm:max-h-[calc(100vh-4rem)] overflow-y-auto border-r border-gray-100 bg-white scrollbar-none">
-              {siblingSubcategories.map((sub) => {
-                const active = sub.slug === slug;
-                return (
-                  <Link
-                    key={sub.id}
-                    to={`/subcategory/${sub.slug}`}
-                    className={`w-full flex flex-col items-center gap-1 px-1.5 py-3 border-l-[3px] transition-colors ${
-                      active
-                        ? "border-red-500 bg-red-50/70"
-                        : "border-transparent hover:bg-gray-50"
-                    }`}
-                  >
-                    <div className="h-11 w-11 rounded-xl overflow-hidden bg-[#f4efe7] shrink-0 flex items-center justify-center">
-                      {sub.imageUrl ? (
-                        <img src={optimizeImage(sub.imageUrl, 88)} alt={sub.name} loading="lazy" className="h-full w-full object-cover" />
-                      ) : (
-                        <Layers3 size={16} className="text-text-muted/50" strokeWidth={1.4} />
-                      )}
-                    </div>
-                    <span className={`text-[9px] leading-tight text-center break-words w-full px-0.5 ${
-                      active ? "text-red-500 font-semibold" : "text-gray-500"
-                    }`}>
-                      {sub.name}
-                    </span>
-                  </Link>
-                );
-              })}
-            </aside>
+            <SubcategorySidebar subcategories={siblingSubcategories} activeSlug={slug} hrefFor={(sub) => `/subcategory/${sub}`} />
           )}
 
           {/* Product content */}
@@ -173,6 +131,7 @@ export default function SubcategoryPage() {
               </h2>
             </div>
             <ProductListingGrid
+              key={slug}
               books={books}
               isLoading={booksLoading}
               cartBookIds={cartBookIds}

@@ -56,6 +56,8 @@ export type Book = {
   isPrintBook?: boolean;
   allowStapleBinding?: boolean;
   allowSpiralBinding?: boolean;
+  /** Own spiral charge; null = the default from site settings. */
+  spiralBindingCharge?: number | string | null;
   isOutOfStock?: boolean;
   height?: number | null;
   length?: number | null;
@@ -79,7 +81,7 @@ export type CartItem = {
   bookId: string;
   quantity: number;
   bindingType: "NONE" | "SPIRAL" | "STAPLE";
-  book: Pick<Book, "id" | "title" | "author" | "price" | "coverImageUrl" | "stock" | "isPrintBook">;
+  book: Pick<Book, "id" | "title" | "author" | "price" | "coverImageUrl" | "stock" | "isPrintBook" | "spiralBindingCharge">;
 };
 
 export type Cart = {

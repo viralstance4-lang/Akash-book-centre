@@ -1,3 +1,4 @@
+import { spiralChargeText } from "../../utils/spiralCharge";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AxiosError } from "axios";
 import { ExternalLink, FileText, Loader2, MapPin, Package, Share2, Truck, X } from "lucide-react";
@@ -12,6 +13,7 @@ import {
 } from "../../api/admin.api";
 import * as ShipmozoApi from "../../api/shipmozo.api";
 import type { ApiErrorResponse, Order, OrderStatus } from "../../types";
+import { formatOrderDateTime } from "../../utils/formatDateTime";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -424,6 +426,7 @@ export default function AdminOrdersPage() {
                     <p className="mt-1 text-sm text-text-muted">
                       {order.user?.name ?? "Customer"} · {order.user?.email ?? ""}
                     </p>
+                    <p className="mt-1 text-xs text-text-muted">{formatOrderDateTime(order.createdAt)}</p>
                   </div>
                   <div>
                     <span className={`inline-flex rounded-full px-3 py-1 text-xs uppercase tracking-[0.16em] ${ORDER_STATUS_STYLES[order.status] ?? "bg-gray-100 text-gray-700"}`}>
@@ -473,6 +476,7 @@ export default function AdminOrdersPage() {
             <p className="mt-3 text-sm text-text-muted">
               {selectedOrder.user?.name ?? "Customer"} · {selectedOrder.user?.email ?? selectedOrder.customerEmail ?? ""}
             </p>
+            <p className="mt-1 text-sm text-text-muted">Placed on {formatOrderDateTime(selectedOrder.createdAt)}</p>
 
             {/* Status badges */}
             <div className="mt-3 flex flex-wrap gap-2">
@@ -558,7 +562,7 @@ export default function AdminOrdersPage() {
                     <p className="mt-1 text-text-muted">Qty {item.quantity} · {formatPrice(Number(item.priceAtPurchase))}</p>
                     {bindingType !== "NONE" && (
                       <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${bindingType === "SPIRAL" ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-600"}`}>
-                        {bindingType === "SPIRAL" ? "Spiral" : "Staple"} Binding{bindingExtra > 0 ? ` +₹${bindingExtra}` : ""}
+                        {bindingType === "SPIRAL" ? "Spiral" : "Staple"} Binding{bindingExtra > 0 ? ` +${spiralChargeText(bindingExtra / item.quantity, item.quantity, formatPrice)}` : ""}
                       </span>
                     )}
                   </div>
@@ -593,7 +597,7 @@ export default function AdminOrdersPage() {
                 : <div className="flex justify-between text-sm text-emerald-600"><span>Delivery</span><span>Free Delivery</span></div>
               }
               {(selectedOrder as any).discountAmount > 0 && (
-                <div className="flex justify-between text-sm text-emerald-600"><span>Discount</span><span>-{formatPrice(Number((selectedOrder as any).discountAmount))}</span></div>
+                <div className="flex justify-between text-sm text-emerald-600"><span>Discount{selectedOrder.couponCode ? ` (${selectedOrder.couponCode})` : ""}</span><span>-{formatPrice(Number((selectedOrder as any).discountAmount))}</span></div>
               )}
               <div className="flex justify-between border-t border-black/8 pt-2 font-bold text-[#1d1a17]">
                 <span>Final Total</span>

@@ -5,7 +5,8 @@ import { Link, useParams } from "react-router-dom";
 
 import { cancelOrder, getOrder } from "../../api/orders.api";
 import type { ApiErrorResponse, OrderStatus, PaymentStatus } from "../../types";
-import { optimizeImage } from "../../utils/cloudinaryImage";
+import { optimizeImage } from "../../utils/optimizeImage";
+import { formatOrderDateTime } from "../../utils/formatDateTime";
 
 const ORDER_STATUS_STYLES: Record<OrderStatus, string> = {
   PENDING: "bg-amber-100 text-amber-800",
@@ -30,15 +31,6 @@ const formatPrice = (value: number) =>
     currency: "INR",
     maximumFractionDigits: 0,
   }).format(value);
-
-const formatDate = (value: string) =>
-  new Intl.DateTimeFormat("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(value));
 
 export default function OrderDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -106,7 +98,7 @@ export default function OrderDetailPage() {
               #{order.id.slice(0, 8)}
             </h1>
             <p className="mt-3 text-sm text-text-muted">
-              Placed on {formatDate(order.createdAt)}
+              Placed on {formatOrderDateTime(order.createdAt)}
             </p>
           </div>
 
@@ -185,8 +177,17 @@ export default function OrderDetailPage() {
                 {paymentStatus}
               </span>
             </p>
+            <div className="mt-3 space-y-1.5 text-sm">
+              <div className="flex justify-between"><span className="text-text-muted">Subtotal</span><span>{formatPrice(Number(order.totalAmount))}</span></div>
+              {Number(order.deliveryCharge) > 0 && (
+                <div className="flex justify-between"><span className="text-text-muted">Delivery</span><span>+{formatPrice(Number(order.deliveryCharge))}</span></div>
+              )}
+              {Number(order.discountAmount) > 0 && (
+                <div className="flex justify-between text-emerald-600"><span>Discount{order.couponCode ? ` (${order.couponCode})` : ""}</span><span>-{formatPrice(Number(order.discountAmount))}</span></div>
+              )}
+            </div>
             <p className="mt-2 font-serif text-2xl text-[#8f2d22]">
-              {formatPrice(Number(order.totalAmount))}
+              {formatPrice(Number(order.finalAmount ?? order.totalAmount))}
             </p>
           </div>
 

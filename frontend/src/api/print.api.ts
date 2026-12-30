@@ -107,6 +107,18 @@ export const verifyPrintPayment = async (
   return response.data;
 };
 
+/** Short-lived URL that loads the PDF directly from storage. */
+export const getPrintFileLink = async (fileId: string, disposition: "inline" | "attachment") => {
+  const response = await api.get<ApiSuccessResponse<{ url: string }>>(`/pdf/link/${fileId}`, { params: { disposition } });
+  return response.data.data.url;
+};
+
+/** Short-lived API path that downloads every PDF of a print order as one ZIP. */
+export const getPrintZipPath = async (printOrderId: string) => {
+  const response = await api.get<ApiSuccessResponse<{ path: string }>>(`/pdf/zip-link/${printOrderId}`);
+  return response.data.data.path;
+};
+
 export const getMyPrintOrders = async () => {
   const response = await api.get<ApiSuccessResponse<PrintOrder[]>>("/print/my-orders");
   return response.data;

@@ -93,7 +93,7 @@ model OtpCode {
 
 model Book {
   id            String                   @id @default(uuid()) @db.Uuid
-  title         String                   @db.VarChar(255)
+  title         String                   @db.VarChar(1000)
   author        String                   @db.VarChar(255)
   isbn          String                   @unique
   description   String?
@@ -110,6 +110,7 @@ model Book {
   isPrintBook        Boolean                  @default(false)
   allowStapleBinding Boolean             @default(false)
   allowSpiralBinding Boolean             @default(false)
+  spiralBindingCharge Decimal?           @db.Decimal(10, 2) // null = SiteSettings.spiralBindingPrice
   isOutOfStock       Boolean             @default(false)
   height        Decimal?                 @db.Decimal(10, 2) // cm
   length        Decimal?                 @db.Decimal(10, 2) // cm
@@ -127,6 +128,7 @@ model Book {
   orderItems    OrderItem[]
   reviews       Review[]
   sectionLinks  CategorySectionBook[]
+  coupons       CouponBook[]
   @@index([categoryId])
   @@index([subcategoryId])
 }
@@ -321,9 +323,33 @@ model Coupon {
   maxUses        Int?
   usedCount      Int        @default(0)
   isActive       Boolean    @default(true)
+  startsAt       DateTime?
   expiresAt      DateTime?
+  /// ALL = whole catalogue | SELECTED = only the books/categories below. Explicit, so that
+  /// deleting a coupon's last product can't silently turn it into a site-wide discount.
+  appliesTo      String     @default("ALL")
   createdAt      DateTime   @default(now())
   uses           CouponUse[]
+  books          CouponBook[]
+  categories     CouponCategory[]
+}
+
+model CouponBook {
+  couponId String @db.Uuid
+  bookId   String @db.Uuid
+  coupon   Coupon @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  book     Book   @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  @@id([couponId, bookId])
+  @@index([bookId])
+}
+
+model CouponCategory {
+  couponId   String   @db.Uuid
+  categoryId String   @db.Uuid
+  coupon     Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  @@id([couponId, categoryId])
+  @@index([categoryId])
 }
 
 model CouponUse {
@@ -334,6 +360,7 @@ model CouponUse {
   createdAt DateTime @default(now())
   coupon    Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
   @@unique([couponId, userId])
+  @@index([orderId])
   @@index([couponId])
   @@index([userId])
 }
@@ -501,6 +528,7 @@ model Category {
   subcategories    Subcategory[]
   books            Book[]
   bookCategories   BookCategory[]
+  coupons          CouponCategory[]
   sections         CategorySection[]
 }
 
@@ -563,6 +591,8 @@ model ShippingSettings {
   isShippingEnabled     Boolean  @default(true)
   /// COD kill-switch: when false, Cash on Delivery is hidden on checkout and rejected server-side
   isCodEnabled          Boolean  @default(true)
+  /// Straight-line KM from the store within which Cash on Delivery is offered
+  codRadiusKm           Float    @default(3.0)
   /// KM radius within which distance-based (per-km) pricing applies; beyond this, weight/zone-based pricing kicks in
   distanceThreshold     Float    @default(3.0)
   /// Charge per km for orders within the distanceThreshold

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Book } from "../../types";
 import BookCard from "./BookCard";
+import { useAutoSlider } from "../../hooks/useAutoSlider";
 
 type Props = {
   books: Book[];
@@ -12,40 +12,12 @@ type Props = {
 };
 
 export default function BookSlider({ books, onAddToCart, cartBookIds, addingBookId }: Props) {
-  const trackRef = useRef<HTMLDivElement>(null);
-  const [canLeft,  setCanLeft]  = useState(false);
-  const [canRight, setCanRight] = useState(false);
-
-  const syncButtons = () => {
-    const el = trackRef.current;
-    if (!el) return;
-    setCanLeft(el.scrollLeft > 4);
-    setCanRight(el.scrollLeft < el.scrollWidth - el.clientWidth - 4);
-  };
-
-  useEffect(() => {
-    const el = trackRef.current;
-    if (!el) return;
-    syncButtons();
-    const ro = new ResizeObserver(syncButtons);
-    ro.observe(el);
-    el.addEventListener("scroll", syncButtons, { passive: true });
-    return () => {
-      el.removeEventListener("scroll", syncButtons);
-      ro.disconnect();
-    };
-  }, [books]);
-
-  const scroll = (dir: "left" | "right") => {
-    const el = trackRef.current;
-    if (!el) return;
-    el.scrollBy({ left: dir === "left" ? -el.clientWidth : el.clientWidth, behavior: "smooth" });
-  };
+  const { containerRef, trackRef, canLeft, canRight, scroll } = useAutoSlider(books.length);
 
   if (!books.length) return null;
 
   return (
-    <div className="relative">
+    <div ref={containerRef} className="relative">
       {/* Left arrow */}
       {canLeft && (
         <button

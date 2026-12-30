@@ -3,9 +3,15 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getSettings } from "../../api/settings.api";
 
-type Props = { size?: "sm" | "md" | "lg"; className?: string; onClick?: () => void };
+type Props = {
+  size?: "sm" | "md" | "lg";
+  /** Show "Akash Book Centre (ABC)" beside the logo (site header and admin panel). */
+  showName?: boolean;
+  className?: string;
+  onClick?: () => void;
+};
 
-export default function SiteLogo({ size = "md", className = "", onClick }: Props) {
+export default function SiteLogo({ size = "md", showName = false, className = "", onClick }: Props) {
   const { data } = useQuery({ queryKey: ["site-settings"], queryFn: getSettings, staleTime: 1000 * 60 * 5 });
   const settings = data?.data;
 
@@ -20,11 +26,13 @@ export default function SiteLogo({ size = "md", className = "", onClick }: Props
 
   return (
     <Link to="/" onClick={onClick}
-      className={`shrink-0 inline-flex items-center gap-2 font-serif font-bold tracking-tighter text-text-primary transition-opacity hover:opacity-80 ${textSize} ${className}`}>
+      className={`shrink-0 inline-flex items-center ${showName ? "gap-0.5" : "gap-2"} font-serif font-bold tracking-tighter text-text-primary transition-opacity hover:opacity-80 ${textSize} ${className}`}>
       {settings?.logoUrl ? (
-        <img src={settings.logoUrl} alt={settings.storeName ?? "Logo"}
-          className="w-auto max-h-[60px] sm:max-h-none"
+        <img src={settings.logoUrl} alt={showName ? "" : settings.storeName ?? "Logo"}
+          className={`w-auto sm:max-h-none ${showName ? "max-h-12 max-[339px]:max-h-10" : "max-h-[60px]"}`}
           style={{ height, maxWidth: width, objectFit: "contain" }} />
+      ) : showName ? (
+        <BookOpen size={iconSize} className="text-accent" />
       ) : (
         <>
           <BookOpen size={iconSize} className="text-accent" />
@@ -40,6 +48,12 @@ export default function SiteLogo({ size = "md", className = "", onClick }: Props
             );
           })()}
         </>
+      )}
+      {showName && (
+        <span className={`whitespace-nowrap font-logo! font-normal leading-[0.95] tracking-normal text-[#d01010] ${size === "sm" ? "text-xl" : "text-[20px] max-[339px]:text-[13px] sm:text-[23px] lg:text-[26px]"}`}>
+          Akash Book<br />
+          Centre (ABC)
+        </span>
       )}
     </Link>
   );

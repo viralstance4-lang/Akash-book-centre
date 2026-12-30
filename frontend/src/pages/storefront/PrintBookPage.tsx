@@ -733,8 +733,8 @@ export default function PrintBookPage() {
           <button onClick={resetForm} className="rounded-full border border-black/10 px-5 py-2.5 text-sm text-text-primary hover:bg-[#f4efe7] transition-all">
             New Order
           </button>
-          <button onClick={() => navigate("/")} className="rounded-full bg-[#1d1a17] px-5 py-2.5 text-sm text-white hover:bg-black transition-all">
-            Back to Store
+          <button onClick={() => navigate("/my-print-orders")} className="rounded-full bg-[#1d1a17] px-5 py-2.5 text-sm text-white hover:bg-black transition-all">
+            View Print Orders
           </button>
         </div>
       </div>

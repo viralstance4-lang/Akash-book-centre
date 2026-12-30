@@ -79,6 +79,7 @@ export default function AdminShippingPage() {
   // ── form state ──────────────────────────────────────────────────────────────
   const [enabled,           setEnabled]           = useState(true);
   const [codEnabled,        setCodEnabled]        = useState(true);
+  const [codRadius,         setCodRadius]         = useState("3");
   const [distThreshold,     setDistThreshold]     = useState("3");
   const [perKmRate,         setPerKmRate]          = useState("8");
   const [freeThreshold,     setFreeThreshold]     = useState("199");
@@ -106,6 +107,7 @@ export default function AdminShippingPage() {
     if (!config) return;
     setEnabled(config.isShippingEnabled);
     setCodEnabled(config.isCodEnabled ?? true);
+    setCodRadius(String(config.codRadiusKm ?? 3));
     setDistThreshold(String(config.distanceThreshold));
     setPerKmRate(String(config.perKmRate));
     setFreeThreshold(String(config.freeDeliveryThreshold));
@@ -132,6 +134,7 @@ export default function AdminShippingPage() {
     saveMutation.mutate({
       isShippingEnabled:     enabled,
       isCodEnabled:          codEnabled,
+      codRadiusKm:           Number(codRadius),
       distanceThreshold:     Number(distThreshold),
       perKmRate:             Number(perKmRate),
       freeDeliveryThreshold: Number(freeThreshold),
@@ -223,7 +226,7 @@ export default function AdminShippingPage() {
 
       {saveMutation.isError && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
-          {(saveMutation.error as any)?.response?.data?.message ?? "Failed to save. Try again."}
+          {(saveMutation.error as any)?.response?.data?.errors?.[0]?.message ?? (saveMutation.error as any)?.response?.data?.message ?? "Failed to save. Try again."}
         </div>
       )}
 
@@ -252,14 +255,14 @@ export default function AdminShippingPage() {
       </SectionCard>
 
       {/* ── Cash on Delivery toggle ── */}
-      <SectionCard title="Cash on Delivery" subtitle="Disable to hide the COD option on checkout store-wide">
+      <SectionCard title="Cash on Delivery" subtitle="For books only, near the store. Print orders, print books and spiral binding are always paid online.">
         <div className="flex items-center justify-between">
           <div>
             <p className="text-sm font-medium text-text-primary">
               {codEnabled ? "COD is Enabled" : "COD is Disabled"}
             </p>
             <p className="mt-0.5 text-xs text-text-muted">
-              {codEnabled ? "Customers can choose Cash on Delivery at checkout." : "Cash on Delivery is hidden — customers must pay online."}
+              {codEnabled ? `Customers within ${codRadius || "3"} km of the store can choose Cash on Delivery.` : "No one can choose Cash on Delivery. All customers pay online."}
             </p>
           </div>
           <button
@@ -272,6 +275,11 @@ export default function AdminShippingPage() {
               className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${codEnabled ? "left-[calc(100%-1.625rem)]" : "left-1"}`}
             />
           </button>
+        </div>
+        <div className="mt-4 max-w-xs">
+          <Field label="COD Distance From Store (KM)">
+            <NumInput value={codRadius} onChange={setCodRadius} suffix="km" placeholder="3" />
+          </Field>
         </div>
       </SectionCard>
 

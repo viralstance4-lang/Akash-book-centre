@@ -1,9 +1,10 @@
 import { Prisma } from "@prisma/client";
 import type { infer as ZodInfer } from "zod";
 import AppError from "../../lib/AppError";
-import { deleteImage, uploadImage } from "../../lib/cloudinary";
+import { deleteImage, uploadImage } from "../../lib/imagekit";
 import prisma from "../../lib/prisma";
 import type { getBooksQuerySchema } from "./books.schema";
+import { searchBookIds } from "./books.search";
 
 type CreateBookInput = {
   title: string; author: string; isbn: string; description?: string;
@@ -14,6 +15,7 @@ type CreateBookInput = {
   isPrintBook?: boolean;
   allowStapleBinding?: boolean;
   allowSpiralBinding?: boolean;
+  spiralBindingCharge?: number | null;
   isOutOfStock?: boolean;
   height?: number;
   length?: number;
@@ -77,21 +79,36 @@ const validateSubcategoryIds = async (ids: string[], categoryIds: string[]): Pro
 };
 
 export const getAllBooks = async (query: Partial<GetBooksQueryInput> = {}) => {
-  const { q, category, subcategory, author, minPrice, maxPrice, maxStock, page = 1, limit = 10 } = query;
+  const { q, category, categoryId, subcategory, subcategoryId, author, minPrice, maxPrice, maxStock, page = 1, limit = 10 } = query;
   const where: Prisma.BookWhereInput = {};
 
-  if (q?.trim()) {
-    where.OR = [
-      { title:       { contains: q.trim(), mode: "insensitive" } },
-      { author:      { contains: q.trim(), mode: "insensitive" } },
-      { isbn:        { contains: q.trim(), mode: "insensitive" } },
-      { description: { contains: q.trim(), mode: "insensitive" } },
-    ];
-  }
+  const rankedIds = q?.trim() ? await searchBookIds(q) : undefined;
+  if (rankedIds) where.id = { in: rankedIds };
 
-  // Filter via M2M join tables so products appear in ALL their assigned categories/subcategories
-  if (category)    where.bookCategories    = { some: { category:    { slug: category    } } };
-  if (subcategory) where.bookSubcategories = { some: { subcategory: { slug: subcategory } } };
+  // Category/subcategory filters (by slug or id) match the M2M join tables so
+  // products appear in ALL their assigned categories/subcategories, plus the
+  // legacy direct FK and — for categories — books linked only through one of
+  // its subcategories.
+  const and: Prisma.BookWhereInput[] = [];
+  if (category) and.push({ OR: [
+    { category:          { slug: category } },
+    { bookCategories:    { some: { category: { slug: category } } } },
+    { bookSubcategories: { some: { subcategory: { category: { slug: category } } } } },
+  ] });
+  if (subcategory) and.push({ OR: [
+    { subcategory:       { slug: subcategory } },
+    { bookSubcategories: { some: { subcategory: { slug: subcategory } } } },
+  ] });
+  if (categoryId) and.push({ OR: [
+    { categoryId },
+    { bookCategories:    { some: { categoryId } } },
+    { bookSubcategories: { some: { subcategory: { categoryId } } } },
+  ] });
+  if (subcategoryId) and.push({ OR: [
+    { subcategoryId },
+    { bookSubcategories: { some: { subcategoryId } } },
+  ] });
+  if (and.length) where.AND = and;
 
   if (author) where.author = { contains: author, mode: "insensitive" };
   if (minPrice !== undefined || maxPrice !== undefined) {
@@ -100,6 +117,19 @@ export const getAllBooks = async (query: Partial<GetBooksQueryInput> = {}) => {
     if (maxPrice !== undefined) (where.price as Prisma.DecimalFilter).lte = maxPrice;
   }
   if (maxStock !== undefined) where.stock = { lte: maxStock };
+
+  // Search results keep their relevance order, which the database can't re-create
+  // from the filters above — so order the matching ids first, then load one page.
+  if (rankedIds) {
+    const matching = new Set((await prisma.book.findMany({ where, select: { id: true } })).map((b) => b.id));
+    const ordered  = rankedIds.filter((id) => matching.has(id));
+    const pageIds  = ordered.slice((page - 1) * limit, page * limit);
+    const byId     = new Map(
+      (await prisma.book.findMany({ where: { id: { in: pageIds } }, include: bookListInclude })).map((b) => [b.id, b]),
+    );
+    const books = pageIds.flatMap((id) => byId.get(id) ?? []);
+    return { books, total: ordered.length, page, limit, totalPages: Math.ceil(ordered.length / limit) };
+  }
 
   const [books, total] = await Promise.all([
     prisma.book.findMany({ where, include: bookListInclude, orderBy: { createdAt: "desc" }, skip: (page - 1) * limit, take: limit }),
@@ -143,6 +173,7 @@ export const createBook = async (data: CreateBookInput, files?: FileLike[], cove
         isPrintBook:        data.isPrintBook        ?? false,
         allowStapleBinding: data.allowStapleBinding ?? false,
         allowSpiralBinding: data.allowSpiralBinding ?? false,
+        spiralBindingCharge: data.spiralBindingCharge ?? null,
         isOutOfStock:       data.isOutOfStock       ?? false,
         height: data.height ?? null,
         length: data.length ?? null,
@@ -232,6 +263,7 @@ export const updateBook = async (id: string, data: UpdateBookInput, file?: FileL
         ...(data.isPrintBook        !== undefined && { isPrintBook:        data.isPrintBook }),
         ...(data.allowStapleBinding !== undefined && { allowStapleBinding: data.allowStapleBinding }),
         ...(data.allowSpiralBinding !== undefined && { allowSpiralBinding: data.allowSpiralBinding }),
+        ...(data.spiralBindingCharge !== undefined && { spiralBindingCharge: data.spiralBindingCharge }),
         ...(data.isOutOfStock       !== undefined && { isOutOfStock:       data.isOutOfStock }),
         ...(data.height       !== undefined && { height:       data.height }),
         ...(data.length       !== undefined && { length:       data.length }),

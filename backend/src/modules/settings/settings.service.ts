@@ -1,5 +1,5 @@
 import prisma from "../../lib/prisma";
-import { uploadImage, deleteImage } from "../../lib/cloudinary";
+import { uploadImage, deleteImage } from "../../lib/imagekit";
 
 /**
  * SiteSettings is a singleton table — every read/write targets this fixed id

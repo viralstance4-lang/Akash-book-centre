@@ -4,10 +4,12 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
   GripVertical,
   ImagePlus,
   Pencil,
   Plus,
+  Share2,
   Star,
   Trash2,
   X,
@@ -15,7 +17,7 @@ import {
 import ReactQuill from "react-quill-new";
 import "react-quill-new/dist/quill.snow.css";
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   addBookImages,
   createBook,
@@ -26,7 +28,10 @@ import {
   reorderBookImages,
   updateBook,
 } from "../../api/books.api";
+import { getSettings } from "../../api/settings.api";
+import { spiralChargeFor } from "../../utils/spiralCharge";
 import { getCategories, type Category } from "../../api/categories.api";
+import ShareProductDialog from "../../components/ui/ShareProductDialog";
 import { getErrorMessage, useToast, ToastViewport } from "../../components/ui/Toast";
 import type { ApiErrorResponse, Book } from "../../types";
 
@@ -40,6 +45,7 @@ type BookFormState = {
   stock: string; language: string; publication: string;
   allowStapleBinding: boolean;
   allowSpiralBinding: boolean;
+  spiralBindingCharge: string; // "" = use the default from Settings
   height: string;
   length: string;
   breadth: string;
@@ -59,6 +65,7 @@ const initialForm: BookFormState = {
   stock: "", language: "English", publication: "",
   allowStapleBinding: false,
   allowSpiralBinding: false,
+  spiralBindingCharge: "",
   height: "",
   length: "",
   breadth: "",
@@ -99,6 +106,7 @@ const buildBookFormData = (form: BookFormState, isNew: boolean) => {
   if (form.publication) fd.append("publication", form.publication);
   fd.append("allowStapleBinding", form.allowStapleBinding ? "true" : "false");
   fd.append("allowSpiralBinding", form.allowSpiralBinding ? "true" : "false");
+  fd.append("spiralBindingCharge", form.spiralBindingCharge.trim()); // sent even when empty, so clearing it works
   if (form.height !== "") fd.append("height", form.height);
   if (form.length !== "") fd.append("length", form.length);
   if (form.breadth !== "") fd.append("breadth", form.breadth);
@@ -405,6 +413,9 @@ function MultiSelect({
 
 // ── Main AdminBooksPage ───────────────────────────────────────────────────────
 
+/** Matches the Book.title column size (see backend books.schema.ts). */
+const TITLE_MAX = 1000;
+
 export default function AdminBooksPage() {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -415,8 +426,12 @@ export default function AdminBooksPage() {
   const [form,         setForm]         = useState<BookFormState>(initialForm);
   const [formError,    setFormError]    = useState("");
   const [managingImagesBook, setManagingImagesBook] = useState<Book | null>(null);
+  const [sharingBook, setSharingBook] = useState<Book | null>(null);
+  const { data: settingsData } = useQuery({ queryKey: ["site-settings"], queryFn: getSettings });
+  const defaultSpiralPrice = Number(settingsData?.data?.spiralBindingPrice ?? 30);
   const { toast, showToast } = useToast();
   const BOOKS_PAGE_LIMIT = 50;
+  const LOW_STOCK_BELOW = 10;
 
   const { data: booksData, isLoading } = useQuery({
     queryKey: ["admin-books", search, filterCatId, page],
@@ -425,6 +440,16 @@ export default function AdminBooksPage() {
       category: filterCatId || undefined,
       page,
       limit: BOOKS_PAGE_LIMIT,
+    }),
+  });
+  // Counted by the server across every matching book; the list above only holds one page.
+  const { data: lowStockData } = useQuery({
+    queryKey: ["admin-books", "low-stock", search, filterCatId],
+    queryFn: () => getBooks({
+      q:        search      || undefined,
+      category: filterCatId || undefined,
+      maxStock: LOW_STOCK_BELOW - 1,
+      limit: 1,
     }),
   });
   const { data: categoriesData } = useQuery({ queryKey: ["categories"], queryFn: getCategories });
@@ -473,6 +498,7 @@ export default function AdminBooksPage() {
     mutationFn: async () => {
       if (!form.title || !form.author || !form.isbn || !form.price || !form.stock)
         throw new Error("Please complete all required fields.");
+      if (form.title.length > TITLE_MAX) throw new Error(`Title is too long — ${form.title.length} of ${TITLE_MAX} characters.`);
       if (!editingBook && form.images.length === 0) throw new Error("At least one image is required.");
       if (editingBook) return updateBook(editingBook.id, buildBookFormData(form, false));
       return createBook(buildBookFormData(form, true));
@@ -484,7 +510,8 @@ export default function AdminBooksPage() {
     },
     onError: (error) => {
       const apiError = error as AxiosError<ApiErrorResponse>;
-      const message = apiError.response?.data?.message ?? (error as Error).message ?? "Unable to save.";
+      const data = apiError.response?.data as (ApiErrorResponse & { errors?: { message: string }[] }) | undefined;
+      const message = data?.errors?.[0]?.message ?? data?.message ?? (error as Error).message ?? "Unable to save.";
       setFormError(message);
       // The form panel is independently scrollable and the admin is usually
       // scrolled down near the submit button when this fires, so the inline
@@ -525,6 +552,7 @@ export default function AdminBooksPage() {
       publication:  (book as any).publication ?? "",
       allowStapleBinding: Boolean((book as any).allowStapleBinding),
       allowSpiralBinding: Boolean((book as any).allowSpiralBinding),
+      spiralBindingCharge: book.spiralBindingCharge == null ? "" : String(Number(book.spiralBindingCharge)),
       height: (book as any).height !== null && (book as any).height !== undefined ? String((book as any).height) : "",
       length: (book as any).length !== null && (book as any).length !== undefined ? String((book as any).length) : "",
       breadth: (book as any).breadth !== null && (book as any).breadth !== undefined ? String((book as any).breadth) : "",
@@ -541,6 +569,8 @@ export default function AdminBooksPage() {
     <>
       <ToastViewport toast={toast} />
 
+      {sharingBook && <ShareProductDialog book={sharingBook} onClose={() => setSharingBook(null)} />}
+
       {managingImagesBook && (
         <ImageManager
           bookId={managingImagesBook.id}
@@ -549,14 +579,15 @@ export default function AdminBooksPage() {
         />
       )}
 
-      <div className="grid h-full min-h-0 gap-6 xl:grid-cols-[minmax(0,1.35fr)_26rem]">
+      {/* Below xl the list and form stack, so the page scrolls and the list gets its own capped height */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:h-full xl:min-h-0 xl:grid-cols-[minmax(0,1.35fr)_26rem]">
         {/* ── Books list ───────────────────────────────────────────────────────── */}
         <section className="flex min-h-0 flex-col gap-5">
           {/* Stats */}
           <div className="grid gap-4 sm:grid-cols-3">
             {[
               { label: "Total Books",  value: booksData?.data.total ?? books.length, color: "text-text-primary" },
-              { label: "Low Stock",    value: books.filter((b) => b.stock < 10).length, color: "text-[#8f2d22]" },
+              { label: `Low Stock (below ${LOW_STOCK_BELOW})`, value: lowStockData?.data.total ?? "–", color: "text-[#8f2d22]" },
               { label: "Categories",   value: categories.length, color: "text-text-primary" },
             ].map(({ label, value, color }) => (
               <div key={label} className="rounded-2xl border border-black/8 bg-[#fbf8f2] p-4">
@@ -571,10 +602,10 @@ export default function AdminBooksPage() {
             <div className="flex flex-col gap-3 sm:flex-row mb-4">
               <input type="text" value={search} onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search books..."
-                className="h-11 flex-1 rounded-2xl border border-black/10 bg-white px-4 text-sm outline-none focus:border-black/20" />
+                className="h-11 w-full shrink-0 rounded-2xl border border-black/10 bg-white px-4 text-sm outline-none focus:border-black/20 sm:w-auto sm:flex-1 sm:shrink" />
               <div className="relative">
                 <select value={filterCatId} onChange={(e) => setFilterCatId(e.target.value)}
-                  className="h-11 appearance-none rounded-2xl border border-black/10 bg-white pl-4 pr-10 text-sm outline-none focus:border-black/20">
+                  className="h-11 w-full appearance-none rounded-2xl border border-black/10 bg-white pl-4 pr-10 text-sm outline-none focus:border-black/20">
                   <option value="">All categories</option>
                   {categories.map((c) => <option key={c.id} value={c.slug}>{c.name}</option>)}
                 </select>
@@ -583,7 +614,7 @@ export default function AdminBooksPage() {
             </div>
 
             {/* Book rows */}
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+            <div className="max-h-[70vh] min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 xl:max-h-none">
               {isLoading
                 ? Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-28 animate-pulse rounded-2xl bg-white" />)
                 : books.map((book) => {
@@ -632,6 +663,11 @@ export default function AdminBooksPage() {
                                 <span className="text-text-muted line-through text-xs">{fmt(Number(book.comparePrice))}</span>
                               )}
                               <span className="text-text-muted text-xs">Stock: {book.stock}</span>
+                              {book.allowSpiralBinding && (
+                                <span className="text-xs text-amber-700">
+                                  Spiral: {fmt(spiralChargeFor(book, defaultSpiralPrice))}{book.spiralBindingCharge == null && " (default)"}
+                                </span>
+                              )}
                               {book.stock < 1 && (
                                 <span className="rounded-full bg-red-100 border border-red-200 px-2 py-0.5 text-[10px] font-semibold text-red-600">
                                   Out of Stock
@@ -641,7 +677,16 @@ export default function AdminBooksPage() {
                           </div>
 
                           {/* Actions */}
-                          <div className="flex flex-col gap-2 shrink-0">
+                          <div className="flex flex-wrap gap-2 shrink-0 sm:flex-col sm:flex-nowrap">
+                            <Link to={`/books/${book.id}`} target="_blank" rel="noopener noreferrer"
+                              title="Open this book's page on the website"
+                              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-700 hover:-translate-y-0.5 transition-all">
+                              <ExternalLink size={12} /> View Product
+                            </Link>
+                            <button type="button" onClick={() => setSharingBook(book)}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-purple-200 bg-purple-50 px-3 py-2 text-xs text-purple-700 hover:-translate-y-0.5 transition-all">
+                              <Share2 size={12} /> Share
+                            </button>
                             <button type="button" onClick={() => handleEdit(book)}
                               className="inline-flex items-center gap-1.5 rounded-full border border-black/10 bg-[#f8f4ee] px-3 py-2 text-xs text-text-primary hover:-translate-y-0.5 transition-all">
                               <Pencil size={12} /> Edit
@@ -705,6 +750,11 @@ export default function AdminBooksPage() {
 
           <div className="space-y-3">
             <input value={form.title}  onChange={(e) => setForm((c) => ({ ...c, title:  e.target.value }))} placeholder="Title *"  className={inp} />
+            {form.title.length > TITLE_MAX - 100 && (
+              <p className={`-mt-1 px-1 text-xs ${form.title.length > TITLE_MAX ? "text-red-600" : "text-text-muted"}`}>
+                {form.title.length} / {TITLE_MAX} characters
+              </p>
+            )}
             <input value={form.author} onChange={(e) => setForm((c) => ({ ...c, author: e.target.value }))} placeholder="Author *" className={inp} />
             <input value={form.isbn}   onChange={(e) => setForm((c) => ({ ...c, isbn:   e.target.value }))} placeholder="ISBN *"   className={inp} />
             <div className="quill-wrapper rounded-2xl border border-black/10 bg-white overflow-hidden focus-within:border-black/20">
@@ -868,6 +918,30 @@ export default function AdminBooksPage() {
                   className="h-4 w-4 accent-[#1d1a17]"
                 />
               </label>
+              {form.allowSpiralBinding && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-3">
+                  <label className="block text-sm font-medium text-text-primary">
+                    Spiral Binding Charge Per Copy (₹)
+                    <input type="number" min={0} max={99999} step={1} value={form.spiralBindingCharge}
+                      onChange={(e) => setForm((c) => ({ ...c, spiralBindingCharge: e.target.value }))}
+                      placeholder={`Default: ₹${defaultSpiralPrice}`}
+                      className="mt-1.5 h-10 w-full rounded-xl border border-black/10 bg-white px-3 text-sm font-normal outline-none focus:border-black/20" />
+                  </label>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setForm((c) => ({ ...c, spiralBindingCharge: "0" }))}
+                      className="rounded-full border border-black/10 bg-white px-3 py-1.5 text-[11px] text-text-primary hover:bg-[#f4efe7]">Remove charge (free)</button>
+                    <button type="button" onClick={() => setForm((c) => ({ ...c, spiralBindingCharge: "" }))}
+                      className="rounded-full border border-black/10 bg-white px-3 py-1.5 text-[11px] text-text-primary hover:bg-[#f4efe7]">Use default (₹{defaultSpiralPrice})</button>
+                  </div>
+                  <p className="mt-2 text-[11px] text-text-muted">
+                    {form.spiralBindingCharge.trim() === ""
+                      ? `This book uses the default ₹${defaultSpiralPrice} from Settings.`
+                      : Number(form.spiralBindingCharge) === 0
+                        ? "Spiral binding is free for this book."
+                        : `Customers pay ₹${form.spiralBindingCharge} extra per copy for spiral binding on this book.`}
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* ── CREATE mode: multi-image uploader ────────────────────── */}

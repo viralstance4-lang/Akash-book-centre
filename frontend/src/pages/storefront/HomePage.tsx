@@ -2,7 +2,7 @@ import { ArrowRight, BookOpen, SlidersHorizontal, X } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { getBook, getBooks } from "../../api/books.api";
+import { getAllBooks, getBook, getBooks } from "../../api/books.api";
 import { getCategories, type Category } from "../../api/categories.api";
 import type { Book } from "../../types";
 import { addToCart, getCart } from "../../api/cart.api";
@@ -13,8 +13,10 @@ import type { HomepageSection } from "../../api/homepage-sections.api";
 import BookSlider from "../../components/ui/BookSlider";
 import BannerSlider from "../../components/ui/BannerSlider";
 import CategorySlider from "../../components/ui/CategorySlider";
+import ProductListingGrid from "../../components/ui/ProductListingGrid";
 import { SkeletonCategory, SkeletonGrid } from "../../components/ui/SkeletonLoader";
 import { getErrorMessage, useToast, ToastViewport } from "../../components/ui/Toast";
+import { useBookSearch } from "../../hooks/useBookSearch";
 import { useAuthStore } from "../../store/auth.store";
 import { getSectionViewAllHref, getCategorySectionItems } from "../../utils/sectionLinks";
 
@@ -47,8 +49,8 @@ export default function HomePage() {
   const { data: bannersData  } = useQuery({ queryKey: ["banners"],         queryFn: getBanners });
   const { data: featuredData } = useQuery({ queryKey: ["featured-books"],  queryFn: getFeaturedBooks });
   const { data: booksData, isLoading: booksLoading } = useQuery({
-    queryKey: ["books", { page: 1, limit: 200 }],
-    queryFn:  () => getBooks({ page: 1, limit: 200 }),
+    queryKey: ["books", "all"],
+    queryFn:  () => getAllBooks(),
     placeholderData: (prev) => prev,
   });
 
@@ -97,25 +99,51 @@ export default function HomePage() {
     return map;
   }, [manualFeaturedQueries, manualProductIds]);
 
-  // ── Section-specific helpers ──────────────────────────────────────────────────
-  // books array is already sorted newest-first from the API (orderBy createdAt desc)
-
-
-
+  // ── Per-section book pools ────────────────────────────────────────────────────
+  // Each book section fetches its own category/subcategory-scoped list from the
+  // API. Filtering the shared newest-200 `books` list instead silently hid any
+  // section whose books were all older than the 200 newest in the catalogue.
+  const isManualPick = (s: HomepageSection) =>
+    (s.bookFilter === "featured" || s.bookFilter === "bestSellers") &&
+    !!s.config?.useManual && (s.config?.selectedProductIds?.length ?? 0) > 0;
+  const bookSections = useMemo(
+    () => sections.filter((s) => s.type === "books" && !isManualPick(s)),
+    [sections],
+  );
+  // featured/bestSellers pick from the whole scoped pool (intersect with the
+  // featured list, or sort by stock), so they need more than `limit` rows.
+  const sectionFetchLimit = (s: HomepageSection) =>
+    s.bookFilter === "featured" || s.bookFilter === "bestSellers" ? 200 : (s.config?.limit ?? 8);
+  const sectionBookQueries = useQueries({
+    queries: bookSections.map((s) => {
+      const params = {
+        categoryId:    s.categoryId ?? undefined,
+        subcategoryId: s.subcategoryId ?? undefined,
+        limit:         sectionFetchLimit(s),
+        page:          1,
+      };
+      return {
+        queryKey: ["books", "home-section", params],
+        queryFn:  () => getBooks(params),
+      };
+    }),
+  });
+  const sectionPoolById = useMemo(() => {
+    const map = new Map<string, Book[]>();
+    bookSections.forEach((s, i) => map.set(s.id, sectionBookQueries[i]?.data?.data?.books ?? []));
+    return map;
+  }, [bookSections, sectionBookQueries]);
 
   // ── All-books filtering ───────────────────────────────────────────────────────
+  const { results: searchResults, isSearching, isError: searchFailed } = useBookSearch(books, deferredSearch);
   const filteredBooks = useMemo(() => {
-    const q   = deferredSearch.trim().toLowerCase();
     const min = minPrice ? Number(minPrice) : undefined;
     const max = maxPrice ? Number(maxPrice) : undefined;
     return books.filter((book) => {
-      const matchesSearch = !q || [book.title, book.author, book.isbn, book.description, book.category?.name].some(
-        (v) => v?.toLowerCase().includes(q)
-      );
       const price = Number(book.price);
-      return matchesSearch && (min === undefined || price >= min) && (max === undefined || price <= max);
+      return (min === undefined || price >= min) && (max === undefined || price <= max);
     });
-  }, [books, deferredSearch, maxPrice, minPrice]);
+  }, [books, maxPrice, minPrice]);
 
   const handleMinPriceChange = (v: string) => {
     const n = Number(v);
@@ -134,7 +162,7 @@ export default function HomePage() {
     addToCartMutation.mutate({ bookId, quantity: 1 });
   };
 
-  const isPageLoading = booksLoading;
+  const isPageLoading = booksLoading || sectionBookQueries.some((q) => q.isLoading);
   const [showPageContent, setShowPageContent] = useState(false);
   useEffect(() => {
     if (isPageLoading) { setShowPageContent(false); return; }
@@ -145,13 +173,10 @@ export default function HomePage() {
   // ── Dynamic books helper (new HomepageSection format) ───────────────────────────
   const getBooksForSection = (section: HomepageSection) => {
     const limit  = section.config?.limit ?? 8;
-    const catId  = section.categoryId ?? null;
-    const subId  = section.subcategoryId ?? null;
     const filter = section.bookFilter ?? 'newArrivals';
 
-    let pool = books;
-    if (catId)  pool = pool.filter((b) => b.categoryId === catId || b.bookCategories?.some((bc) => bc.category?.id === catId) || b.bookSubcategories?.some((bs: any) => bs.subcategory?.categoryId === catId));
-    if (subId)  pool = pool.filter((b) => b.subcategoryId === subId || b.bookSubcategories?.some((bs: any) => bs.subcategory?.id === subId));
+    // Already scoped to the section's category/subcategory by the API, newest first.
+    const pool = sectionPoolById.get(section.id) ?? [];
 
     if (filter === 'featured' || filter === 'bestSellers') {
       const ids = section.config?.selectedProductIds ?? [];
@@ -170,18 +195,31 @@ export default function HomePage() {
     return pool.slice(0, limit);
   };
 
-  // ── Search-results / "All Books" grid ────────────────────────────────────────
-  // Pulled out so it can render both in its configured homepage-section slot
-  // (when browsing normally) AND pinned to the top of the page while
-  // searching, regardless of where "allBooks" sits in the admin's configured
-  // order — see the top-of-page render below and the `deferredSearch` guard
-  // on the "allBooks" case.
+  // ── Search results — replace the homepage sections while searching ───────────
+  const renderSearchResults = () => (
+    <section className="space-y-4">
+      <h2 className="font-serif text-xl text-text-primary sm:text-2xl">Results for "{deferredSearch.trim()}"</h2>
+      <ProductListingGrid
+        key={deferredSearch.trim()}
+        books={searchResults}
+        isLoading={booksLoading || isSearching}
+        cartBookIds={cartBookIds}
+        onAddToCart={(book) => handleAddToCart(book.id)}
+        addingBookId={addToCartMutation.isPending ? (addToCartMutation.variables?.bookId ?? null) : null}
+        enableSearch={false}
+        emptyTitle={searchFailed ? "Search isn't available right now" : "No books found"}
+        emptyMessage={searchFailed ? "Please try again in a moment." : "Try fewer words, or search by title, author, publisher or exam."}
+      />
+    </section>
+  );
+
+  // ── "All Books" slider ───────────────────────────────────────────────────────
   const renderAllBooksSection = (key: string, sectionTitle?: string) => (
     <section key={key} id="books-grid" className="space-y-4">
       <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="font-serif text-xl text-text-primary sm:text-2xl">
-            {deferredSearch ? `Results for "${deferredSearch}"` : (sectionTitle?.trim() || "All Books")}
+            {sectionTitle?.trim() || "All Books"}
           </h2>
           <p className="mt-0.5 text-sm text-text-muted">{filteredBooks.length} titles</p>
         </div>
@@ -246,7 +284,7 @@ export default function HomePage() {
         <div className="rounded-2xl border border-dashed border-black/10 bg-white px-6 py-12 text-center">
           <BookOpen size={32} className="mx-auto text-text-muted" />
           <p className="mt-4 font-serif text-xl text-text-primary">No books found</p>
-          <p className="mt-2 text-sm text-text-muted">Try adjusting your search or filters.</p>
+          <p className="mt-2 text-sm text-text-muted">Try adjusting your filters.</p>
           {activeFilterCount > 0 && (
             <button type="button" onClick={clearFilters}
               className="mt-4 rounded-full border border-black/10 px-4 py-2 text-sm hover:bg-[#f4efe7] transition-all">Clear filters</button>
@@ -305,8 +343,6 @@ export default function HomePage() {
 
       // ── All Books ─────────────────────────────────────────────────────────────
       case "allBooks":
-        // While searching, results render at the top of the page instead
-        // (see below activeSections.map) so skip the in-place slot here.
         if (deferredSearch) return null;
         return renderAllBooksSection(id, section.title);
 
@@ -389,7 +425,7 @@ export default function HomePage() {
 
       <div className={`transition-opacity duration-500 ease-out ${showPageContent ? "opacity-100" : "opacity-0"}`}>
         <div className="space-y-8">
-          {deferredSearch && renderAllBooksSection("search-results-top")}
+          {deferredSearch.trim() && renderSearchResults()}
           {activeSections.map((section) => renderSection(section))}
         </div>
       </div>

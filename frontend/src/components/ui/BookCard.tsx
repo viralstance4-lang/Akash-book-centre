@@ -2,7 +2,7 @@ import { ArrowRight, BookOpen, ShoppingBag } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { Book } from "../../types";
-import { optimizeImage } from "../../utils/cloudinaryImage";
+import { optimizeImage } from "../../utils/optimizeImage";
 
 type BookCardProps = {
   book: Book;
@@ -94,6 +94,7 @@ export default function BookCard({
         <div className="flex-1">
           <Link
             to={`/books/${book.id}`}
+            onClick={(e) => e.stopPropagation()} // the card's own click would open the book a second time, breaking Back
             className="inline-flex items-start gap-1 text-text-primary transition-colors hover:text-black"
           >
             <h3 className="line-clamp-2 min-h-[1.9rem] md:min-h-[2.2rem] font-serif text-[0.72rem] md:text-[0.82rem] leading-snug">

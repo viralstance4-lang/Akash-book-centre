@@ -3,6 +3,7 @@ import type { AxiosError } from "axios";
 import { AlertTriangle, CalendarArrowDown, CalendarArrowUp, Copy, Film, HardDrive, ImageIcon, Loader2, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { bulkDeleteMedia, deleteMedia, getMedia, getMediaUsage, type MediaItem, type MediaResourceType, type MediaSort } from "../../api/media.api";
+import { optimizeImage } from "../../utils/optimizeImage";
 import { useToast, ToastViewport } from "../../components/ui/Toast";
 import type { ApiErrorResponse } from "../../types";
 
@@ -36,7 +37,7 @@ function DeleteModal({
         onClick={(e) => e.stopPropagation()}
       >
         <h3 className="font-serif text-xl text-text-primary">Delete this file?</h3>
-        <p className="mt-2 text-sm text-text-muted break-all">{item.publicId}</p>
+        <p className="mt-2 text-sm text-text-muted break-all">{item.name}</p>
 
         {item.inUse ? (
           <div className="mt-4 flex gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -155,12 +156,12 @@ function PreviewModal({
           {item.resourceType === "video" ? (
             <video src={item.url} controls className="max-h-[60vh] max-w-full rounded-xl" />
           ) : (
-            <img src={item.url} alt={item.publicId} className="max-h-[60vh] max-w-full rounded-xl object-contain" />
+            <img src={item.url} alt={item.name} className="max-h-[60vh] max-w-full rounded-xl object-contain" />
           )}
         </div>
 
         <div className="space-y-3 overflow-y-auto p-5">
-          <p className="break-all font-mono text-xs text-text-muted">{item.publicId}</p>
+          <p className="break-all font-mono text-xs text-text-muted">{item.name}</p>
           <div className="flex flex-wrap items-center gap-2 text-sm text-text-muted">
             {item.inUse && (
               <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800">
@@ -217,10 +218,10 @@ export default function AdminMediaPage() {
     staleTime: 5 * 60 * 1000,
   });
   const usage = usageData?.data;
+  const bandwidthPercent = usage ? (usage.bandwidthBytes / usage.bandwidthIncludedBytes) * 100 : 0;
 
   const items = data?.data.items ?? [];
   const nextCursor = data?.data.nextCursor ?? null;
-  const totalCount = data?.data.totalCount ?? null;
 
   const copyUrl = async (url: string) => {
     try {
@@ -280,8 +281,7 @@ export default function AdminMediaPage() {
   };
 
   const deleteMut = useMutation({
-    mutationFn: ({ publicId, resourceType }: { publicId: string; resourceType: MediaResourceType }) =>
-      deleteMedia(publicId, resourceType),
+    mutationFn: (publicId: string) => deleteMedia(publicId),
     onSuccess: () => {
       setDeleteError("");
       setDeleteTarget(null);
@@ -294,7 +294,7 @@ export default function AdminMediaPage() {
   });
 
   const bulkDeleteMut = useMutation({
-    mutationFn: (publicIds: string[]) => bulkDeleteMedia(publicIds, type),
+    mutationFn: (publicIds: string[]) => bulkDeleteMedia(publicIds),
     onSuccess: (res) => {
       setBulkDeleteError("");
       setShowBulkDelete(false);
@@ -329,7 +329,7 @@ export default function AdminMediaPage() {
           item={deleteTarget}
           isPending={deleteMut.isPending}
           error={deleteError}
-          onConfirm={() => deleteMut.mutate({ publicId: deleteTarget.publicId, resourceType: type })}
+          onConfirm={() => deleteMut.mutate(deleteTarget.publicId)}
           onCancel={() => { setDeleteTarget(null); setDeleteError(""); }}
         />
       )}
@@ -350,7 +350,7 @@ export default function AdminMediaPage() {
           <p className="text-[0.72rem] uppercase tracking-[0.28em] text-text-muted">Manage</p>
           <h2 className="font-serif text-2xl text-text-primary">Media Library</h2>
           <p className="mt-1 text-sm text-text-muted">
-            Everything actually stored on Cloudinary — delete unused files here to free up storage.
+            Everything actually stored on ImageKit — delete unused files here to free up storage.
           </p>
         </div>
 
@@ -359,24 +359,21 @@ export default function AdminMediaPage() {
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <HardDrive size={15} className="text-text-muted" />
               <span className="font-medium text-text-primary">{formatBytes(usage.storageBytes)}</span>
-              <span className="text-text-muted">storage used · {usage.resourceCount} files · {usage.plan} plan</span>
-              {usage.creditsUsedPercent !== undefined && (
-                <span className={`ml-auto rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                  usage.creditsUsedPercent >= 100
-                    ? "bg-red-100 text-red-700"
-                    : usage.creditsUsedPercent >= 80
-                    ? "bg-amber-100 text-amber-800"
-                    : "bg-emerald-100 text-emerald-700"
-                }`}>
-                  {usage.creditsUsedPercent}% of monthly credits used
-                </span>
-              )}
+              <span className="text-text-muted">of {formatBytes(usage.storageIncludedBytes)} storage used</span>
+              <span className={`ml-auto rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                bandwidthPercent >= 100
+                  ? "bg-red-100 text-red-700"
+                  : bandwidthPercent >= 80
+                  ? "bg-amber-100 text-amber-800"
+                  : "bg-emerald-100 text-emerald-700"
+              }`}>
+                {formatBytes(usage.bandwidthBytes)} of {formatBytes(usage.bandwidthIncludedBytes)} bandwidth this month
+              </span>
             </div>
-            {usage.creditsUsedPercent !== undefined && usage.creditsUsedPercent >= 100 && (
+            {bandwidthPercent >= 100 && (
               <p className="mt-2 text-xs text-red-700">
-                This Cloudinary account is over its {usage.plan} plan's monthly credit allowance
-                (storage + bandwidth + transformations combined) — deleting unused files here helps,
-                but heavy traffic/bandwidth is usually the bigger driver.
+                This month's included ImageKit bandwidth is used up — images keep working, but extra
+                bandwidth is billed per GB.
               </p>
             )}
           </div>
@@ -420,10 +417,6 @@ export default function AdminMediaPage() {
               Clear dates
             </button>
           )}
-
-          {totalCount !== null && (
-            <span className="ml-auto text-xs text-text-muted">{totalCount} {type}{totalCount === 1 ? "" : "s"} total</span>
-          )}
         </div>
 
         {items.length > 0 && (
@@ -456,7 +449,7 @@ export default function AdminMediaPage() {
         ) : items.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-black/10 bg-white px-6 py-12 text-center">
             <p className="font-serif text-xl text-text-primary">No {type}s found</p>
-            <p className="mt-2 text-sm text-text-muted">Nothing in Cloudinary storage for this type yet.</p>
+            <p className="mt-2 text-sm text-text-muted">Nothing in ImageKit storage for this type yet.</p>
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
@@ -471,7 +464,7 @@ export default function AdminMediaPage() {
                   aria-label="Preview file"
                 >
                   {type === "image" ? (
-                    <img src={item.url} alt={item.publicId} loading="lazy" className="h-full w-full object-cover" />
+                    <img src={optimizeImage(item.url, 400)} alt={item.name} loading="lazy" className="h-full w-full object-cover" />
                   ) : (
                     <video src={item.url} className="h-full w-full object-cover" muted preload="metadata" />
                   )}
@@ -508,7 +501,7 @@ export default function AdminMediaPage() {
                   </button>
                 </div>
                 <div className="px-2.5 py-2 text-[11px] text-text-muted">
-                  <p className="truncate" title={item.publicId}>{item.publicId.split("/").pop()}</p>
+                  <p className="truncate" title={item.name}>{item.name}</p>
                   <p>{formatBytes(item.bytes)}{item.width ? ` · ${item.width}×${item.height}` : ""}</p>
                   <p className="mt-0.5 text-text-primary/70">{formatDate(item.createdAt)}</p>
                 </div>

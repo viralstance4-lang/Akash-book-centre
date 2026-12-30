@@ -12,7 +12,7 @@ import {
   type CategorySection,
 } from "../../api/category-sections.api";
 import { getCategories, type Category } from "../../api/categories.api";
-import { getBooks } from "../../api/books.api";
+import { getAllBooks } from "../../api/books.api";
 import type { Book } from "../../types";
 
 type FormState = {
@@ -45,7 +45,7 @@ export default function AdminCategorySectionsPage() {
   });
   const { data: booksData } = useQuery({
     queryKey: ["admin-all-books"],
-    queryFn: () => getBooks({ limit: 500 }),
+    queryFn: () => getAllBooks(),
   });
 
   // Memoized so this stays referentially stable while the query is loading —

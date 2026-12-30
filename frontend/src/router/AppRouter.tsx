@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import AdminLayout from "../components/layout/AdminLayout";
 import StorefrontLayout from "../components/layout/StorefrontLayout";
@@ -9,6 +9,7 @@ import NotFoundPage from "../pages/NotFoundPage";
 import { useAuthStore } from "../store/auth.store";
 import AdminRoute from "./AdminRoute";
 import ProtectedRoute from "./ProtectedRoute";
+import ScrollManager from "./ScrollManager";
 import { SessionRestoreSkeleton } from "../components/ui/SkeletonLoader";
 
 // Every page below is only fetched when its route is actually visited, instead of
@@ -50,6 +51,7 @@ const BestSellersPage           = lazy(() => import("../pages/storefront/BestSel
 const FeaturedBooksPage         = lazy(() => import("../pages/storefront/FeaturedBooksPage"));
 const PrintBookPage             = lazy(() => import("../pages/storefront/PrintBookPage"));
 const ReturnsPage               = lazy(() => import("../pages/storefront/ReturnsPage"));
+const MyPrintOrdersPage         = lazy(() => import("../pages/storefront/MyPrintOrdersPage"));
 const MyReturnsPage             = lazy(() => import("../pages/storefront/MyReturnsPage"));
 const SectionBooksPage          = lazy(() => import("../pages/storefront/SectionBooksPage"));
 
@@ -63,12 +65,6 @@ function RouteLoadingFallback() {
 
 /** Inactivity check interval — every 5 minutes, fires setSessionExpired if idle 10 h */
 const SESSION_CHECK_INTERVAL_MS = 5 * 60 * 1000;
-
-function ScrollToTop() {
-  const { pathname } = useLocation();
-  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
-  return null;
-}
 
 function PublicOnlyRoute({ children }: { children: ReactNode }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -154,7 +150,7 @@ export default function AppRouter() {
   return (
     <div className={`transition-opacity duration-500 ease-out ${isRouterVisible ? "opacity-100" : "opacity-0"}`}>
       <BrowserRouter>
-        <ScrollToTop />
+        <ScrollManager />
         <Suspense fallback={<RouteLoadingFallback />}>
         <Routes>
           <Route element={<StorefrontLayout />}>
@@ -175,6 +171,7 @@ export default function AppRouter() {
             <Route path="/checkout"     element={<CheckoutPage />} />
             <Route path="/orders"       element={<OrdersPage />} />
             <Route path="/orders/:id"   element={<OrderDetailPage />} />
+            <Route path="/my-print-orders" element={<MyPrintOrdersPage />} />
             <Route path="/my-returns"   element={<MyReturnsPage />} />
           </Route>
         </Route>

@@ -7,13 +7,9 @@ import { getCart } from "../../api/cart.api";
 import { getFooterPages } from "../../api/pages.api";
 import { useAuthStore } from "../../store/auth.store";
 // Social icon SVGs (replaces react-icons/fa which is not installed)
-const IconTelegram = () => <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5"><path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.894 8.221-1.97 9.28c-.145.658-.537.818-1.084.508l-3-2.21-1.447 1.394c-.16.16-.295.295-.605.295l.213-3.053 5.56-5.023c.242-.213-.054-.333-.373-.12L7.01 13.617 4.05 12.7c-.643-.204-.657-.643.136-.953l11.07-4.27c.534-.194 1.003.13.638.744z"/></svg>;
-const IconInstagram = () => <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838a6.162 6.162 0 1 0 0 12.324 6.162 6.162 0 0 0 0-12.324zM12 16a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm6.406-11.845a1.44 1.44 0 1 0 0 2.881 1.44 1.44 0 0 0 0-2.881z"/></svg>;
-const IconFacebook = () => <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>;
-const IconYoutube = () => <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>;
-const IconWhatsapp = () => <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413z"/></svg>;
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "../../config/support";
 import SiteLogo from "../ui/SiteLogo";
+import { IconFacebook, IconInstagram, IconTelegram, IconWhatsapp, IconYoutube } from "../ui/SocialIcons";
 import BottomNav from "./BottomNav";
 
 export default function StorefrontLayout() {
@@ -29,6 +25,7 @@ export default function StorefrontLayout() {
   const [isScrolled, setIsScrolled] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const rowSearchInputRef = useRef<HTMLInputElement | null>(null);
 
   const { data: cartData } = useQuery({ queryKey: ["cart"], queryFn: getCart, enabled: isAuthenticated });
   const { data: footerPagesData } = useQuery({ queryKey: ["footer-pages"], queryFn: getFooterPages, staleTime: 1000 * 60 * 5 });
@@ -58,7 +55,8 @@ export default function StorefrontLayout() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "k") {
         e.preventDefault();
-        searchInputRef.current?.focus();
+        // Only one of the two search boxes is visible at any screen width.
+        [searchInputRef, rowSearchInputRef].find((r) => r.current?.offsetParent)?.current?.focus();
       }
     };
     document.addEventListener("keydown", handleKeyDown);
@@ -91,7 +89,7 @@ export default function StorefrontLayout() {
       {/* Top Navbar */}
       <header className={`sticky top-0 z-40 w-full bg-white border-b border-border transition-shadow duration-300 ${isScrolled ? "shadow-md" : ""}`}>
         <div className="mx-auto flex flex-nowrap h-16 max-w-screen-2xl items-center gap-1 sm:gap-3 px-3 sm:px-6 lg:px-8">
-          <SiteLogo />
+          <SiteLogo showName />
 
           {/* Desktop Nav */}
           <nav className="hidden items-center gap-1 md:flex ml-3">
@@ -108,7 +106,7 @@ export default function StorefrontLayout() {
           </nav>
 
           {/* Search */}
-          <div className="hidden min-w-0 flex-1 max-w-lg mx-auto sm:block">
+          <div className="hidden min-w-0 flex-1 max-w-lg mx-auto sm:block md:hidden lg:block">
             <label className="relative block w-full group">
               <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4">
                 <Search className="h-4 w-4 text-red-500 transition-colors group-focus-within:text-red-600" />
@@ -119,7 +117,7 @@ export default function StorefrontLayout() {
                 type="text"
                 value={topSearch}
                 onChange={(e) => handleSearch(e.target.value)}
-                placeholder="Search books, authors..."
+                placeholder="Search by title, author, publisher or exam..."
                 className="h-11 w-full rounded-full border-2 border-red-400 bg-white pl-10 pr-20 text-sm outline-none transition-all placeholder:text-text-muted/60 focus:shadow-[0_0_0_4px_rgba(239,68,68,0.18)]"
               />
               <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-4">
@@ -131,7 +129,7 @@ export default function StorefrontLayout() {
           {/* Right Actions */}
           <div className="ml-auto flex items-center gap-1 sm:gap-2">
             {user?.role === "ADMIN" && (
-              <Link to="/admin" className="hidden items-center gap-1.5 rounded-full border border-black/10 bg-[#f8f4ee] px-3 py-2 text-xs font-medium text-text-primary hover:-translate-y-0.5 sm:inline-flex transition-all">
+              <Link to="/admin" className="hidden items-center gap-1.5 rounded-full border border-black/10 bg-[#f8f4ee] px-3 py-2 text-xs font-medium text-text-primary hover:-translate-y-0.5 sm:inline-flex md:hidden lg:inline-flex transition-all">
                 <LayoutDashboard size={12} /> Admin
               </Link>
             )}
@@ -196,13 +194,13 @@ export default function StorefrontLayout() {
           </div>
         </div>
 
-        {/* Mobile Search */}
-        <div className="border-t border-border px-4 py-2.5 sm:hidden">
+        {/* Mobile and tablet search: on tablets the nav links leave no room for it in the bar above */}
+        <div className="border-t border-border px-4 py-2.5 sm:hidden md:block lg:hidden">
           <label className="relative block w-full group">
             <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4">
               <Search className="h-4 w-4 text-red-500 transition-colors group-focus-within:text-red-600" />
             </span>
-            <input type="text" value={topSearch} onChange={(e) => handleSearch(e.target.value)} placeholder="Search books..."
+            <input ref={rowSearchInputRef} type="text" value={topSearch} onChange={(e) => handleSearch(e.target.value)} placeholder="Search books..."
               className="h-10 w-full rounded-full border-2 border-red-400 bg-white pl-10 pr-4 text-sm outline-none transition-all placeholder:text-text-muted/60 focus:shadow-[0_0_0_3px_rgba(239,68,68,0.18)]" />
           </label>
         </div>
@@ -213,7 +211,7 @@ export default function StorefrontLayout() {
       <div className={`fixed left-0 top-0 z-50 h-full w-72 bg-white shadow-2xl transition-transform duration-300 md:hidden ${isMobileMenuOpen ? "translate-x-0" : "-translate-x-full"}`}>
         <div className="flex h-full flex-col px-5 py-6">
           <div className="flex items-center justify-between">
-            <SiteLogo onClick={() => setIsMobileMenuOpen(false)} />
+            <SiteLogo showName onClick={() => setIsMobileMenuOpen(false)} />
             <button type="button" onClick={() => setIsMobileMenuOpen(false)} className="rounded-full p-2 text-text-muted hover:bg-[#f4efe7]"><X size={18} /></button>
           </div>
           <nav className="mt-6 flex flex-col gap-1.5">

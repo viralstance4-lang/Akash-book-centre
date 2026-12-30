@@ -1,7 +1,10 @@
+import { spiralChargeText } from "./spiralCharge";
 import nodemailer from "nodemailer";
 import { Resend } from "resend";
 import env from "../config/env";
 import logger from "../config/logger";
+import { formatOrderDateTime } from "./dateTime";
+import { invoiceThumbnailUrl } from "./invoiceImages";
 
 const SUPPORT_EMAIL = env.SUPPORT_EMAIL ?? "akashbookcentre5500@gmail.com";
 const FROM_ADDRESS  = env.RESEND_FROM ?? "Akash Book Centre <onboarding@resend.dev>";
@@ -151,6 +154,7 @@ const sendMailSafe = async (options: MailPayload): Promise<void> => {
 
 type OrderItem = {
   title: string;
+  imageUrl?: string;
   quantity: number;
   price: number;
   bindingType?: string;
@@ -175,9 +179,9 @@ const buildOrderHtml = (orderData: OrderInvoiceData, isAdmin = false) => {
     .map(
       (item) => `
     <tr>
-      <td style="padding:8px 12px;border-bottom:1px solid #f0ece4;">${item.title}${item.bindingType && item.bindingType !== "NONE" ? ` <span style="font-size:11px;color:#b45309;">(${item.bindingType === "SPIRAL" ? "Spiral" : "Staple"} Binding)</span>` : ""}</td>
+      <td style="padding:8px 12px;border-bottom:1px solid #f0ece4;">${item.imageUrl ? `<img src="${invoiceThumbnailUrl(item.imageUrl)}" alt="" width="48" style="width:48px;height:auto;border-radius:4px;vertical-align:middle;margin-right:10px;" />` : ""}${item.title}${item.bindingType && item.bindingType !== "NONE" ? ` <span style="font-size:11px;color:#b45309;">(${item.bindingType === "SPIRAL" ? "Spiral" : "Staple"} Binding)</span>` : ""}</td>
       <td style="padding:8px 12px;border-bottom:1px solid #f0ece4;text-align:center;">${item.quantity}</td>
-      <td style="padding:8px 12px;border-bottom:1px solid #f0ece4;text-align:right;">₹${item.price}${item.bindingExtra ? ` +₹${item.bindingExtra}` : ""}</td>
+      <td style="padding:8px 12px;border-bottom:1px solid #f0ece4;text-align:right;">₹${item.price}${item.bindingExtra ? `<br /><span style="font-size:11px;color:#b45309;">+ ${spiralChargeText(item.bindingExtra / item.quantity, item.quantity, (n) => `₹${n}`)}</span>` : ""}</td>
     </tr>
   `,
     )
@@ -187,7 +191,7 @@ const buildOrderHtml = (orderData: OrderInvoiceData, isAdmin = false) => {
     <div style="font-family:sans-serif;max-width:600px;margin:0 auto;background:#fff;border:1px solid #e8e5df;border-radius:12px;overflow:hidden;">
       <div style="background:#1d1a17;padding:24px 32px;">
         <h1 style="color:white;margin:0;font-size:22px;">${isAdmin ? "🔔 New Order Received!" : "Order Confirmed! 🎉"}</h1>
-        <p style="color:rgba(255,255,255,0.7);margin:8px 0 0;">Order #${orderData.orderId.slice(0, 8).toUpperCase()}</p>
+        <p style="color:rgba(255,255,255,0.7);margin:8px 0 0;">Order #${orderData.orderId.slice(0, 8).toUpperCase()} &nbsp;·&nbsp; ${formatOrderDateTime(orderData.createdAt)}</p>
       </div>
       <div style="padding:24px 32px;">
         ${
@@ -299,9 +303,7 @@ type PrintOrderEmailData = {
 
 const buildPrintOrderHtml = (d: PrintOrderEmailData, isAdmin = false) => {
   const orderRef = d.orderId.slice(0, 8).toUpperCase();
-  const orderDate = d.createdAt
-    ? new Date(d.createdAt).toLocaleString("en-IN", { dateStyle: "long", timeStyle: "short" })
-    : new Date().toLocaleString("en-IN", { dateStyle: "long", timeStyle: "short" });
+  const orderDate = formatOrderDateTime(d.createdAt ?? new Date());
 
   const fileItems: PrintFileItem[] =
     d.fileItems && d.fileItems.length > 0

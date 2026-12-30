@@ -1,47 +1,19 @@
-import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Layers3 } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { CategorySectionItem } from "../../utils/sectionLinks";
+import { useAutoSlider } from "../../hooks/useAutoSlider";
 
 type Props = {
   categories: CategorySectionItem[];
 };
 
 export default function CategorySlider({ categories }: Props) {
-  const trackRef = useRef<HTMLDivElement>(null);
-  const [canLeft,  setCanLeft]  = useState(false);
-  const [canRight, setCanRight] = useState(false);
-
-  const syncButtons = () => {
-    const el = trackRef.current;
-    if (!el) return;
-    setCanLeft(el.scrollLeft > 4);
-    setCanRight(el.scrollLeft < el.scrollWidth - el.clientWidth - 4);
-  };
-
-  useEffect(() => {
-    const el = trackRef.current;
-    if (!el) return;
-    syncButtons();
-    const ro = new ResizeObserver(syncButtons);
-    ro.observe(el);
-    el.addEventListener("scroll", syncButtons, { passive: true });
-    return () => {
-      el.removeEventListener("scroll", syncButtons);
-      ro.disconnect();
-    };
-  }, [categories]);
-
-  const scroll = (dir: "left" | "right") => {
-    const el = trackRef.current;
-    if (!el) return;
-    el.scrollBy({ left: dir === "left" ? -el.clientWidth : el.clientWidth, behavior: "smooth" });
-  };
+  const { containerRef, trackRef, canLeft, canRight, scroll } = useAutoSlider(categories.length);
 
   if (!categories.length) return null;
 
   return (
-    <div className="relative">
+    <div ref={containerRef} className="relative">
       {/* Left arrow */}
       {canLeft && (
         <button

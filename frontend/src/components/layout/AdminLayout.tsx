@@ -74,7 +74,7 @@ export default function AdminLayout() {
     <>
       <div className="flex items-center justify-between shrink-0">
         <div>
-          <SiteLogo size="sm" />
+          <SiteLogo size="sm" showName />
           <div className="mt-0.5 font-sans text-[0.65rem] uppercase tracking-[0.28em] text-text-muted">Admin Panel</div>
         </div>
         <button type="button" onClick={() => setIsMobileMenuOpen(false)} className="rounded-full p-1.5 text-text-muted hover:bg-bg-outer lg:hidden"><X size={18} /></button>

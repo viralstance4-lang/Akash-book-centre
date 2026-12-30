@@ -14,24 +14,24 @@ export const listMedia = async (req: Request, res: Response, next: NextFunction)
     const dateFrom = str(req.query.from);
     const dateTo   = str(req.query.to);
 
-    const [{ resources, nextCursor, totalCount }, inUseIds] = await Promise.all([
+    const [{ resources, nextCursor }, inUseIds] = await Promise.all([
       mediaService.listMedia({ resourceType, nextCursor: cursor, sort, dateFrom, dateTo }),
       mediaService.getInUsePublicIds(),
     ]);
 
     const items = resources.map((r) => ({
-      publicId:     r.public_id,
-      url:          r.secure_url,
-      resourceType: r.resource_type,
-      format:       r.format,
-      bytes:        r.bytes,
+      publicId:     r.fileId,
+      name:         r.name,
+      url:          r.url,
+      resourceType,
+      bytes:        r.size,
       width:        r.width ?? null,
       height:       r.height ?? null,
-      createdAt:    r.created_at,
-      inUse:        inUseIds.has(r.public_id),
+      createdAt:    r.createdAt,
+      inUse:        inUseIds.has(r.fileId),
     }));
 
-    res.json({ success: true, message: "Media fetched", data: { items, nextCursor, totalCount } });
+    res.json({ success: true, message: "Media fetched", data: { items, nextCursor } });
   } catch (err) { next(err); }
 };
 
@@ -39,17 +39,16 @@ export const deleteMedia = async (req: Request, res: Response, next: NextFunctio
   try {
     const publicId = req.params.publicId as string;
     if (!publicId) throw new AppError("Missing publicId", 400, "MISSING_PUBLIC_ID");
-    const resourceType = parseResourceType(req.query.type);
 
-    await mediaService.deleteMediaAsset(publicId, resourceType);
+    await mediaService.deleteMediaAsset(publicId);
     res.json({ success: true, message: "Media deleted" });
   } catch (err) { next(err); }
 };
 
 export const bulkDeleteMedia = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { publicIds, type } = bulkDeleteMediaSchema.parse(req.body);
-    const result = await mediaService.deleteMediaAssets(publicIds, type);
+    const { publicIds } = bulkDeleteMediaSchema.parse(req.body);
+    const result = await mediaService.deleteMediaAssets(publicIds);
     res.json({ success: true, message: "Media deleted", data: result });
   } catch (err) { next(err); }
 };

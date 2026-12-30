@@ -1,4 +1,7 @@
+import { spiralChargeText } from "./spiralCharge";
 import PDFDocument from "pdfkit";
+import { formatOrderDateTime } from "./dateTime";
+import { loadInvoiceImages } from "./invoiceImages";
 
 const MARGIN     = 50;
 const PAGE_W     = 595.28;
@@ -20,6 +23,8 @@ type InvoiceLineItem = {
   unitPrice: number;
   bindingType?: string;
   bindingExtra?: number;
+  /** Product cover. Omitted for print orders, which have no product image. */
+  imageUrl?: string;
 };
 
 export type InvoiceData = {
@@ -56,7 +61,10 @@ export type InvoiceData = {
 
 // ─── PDF Generation ───────────────────────────────────────────────────────────
 
-export const generateInvoicePdf = (data: InvoiceData): Promise<Buffer> =>
+export const generateInvoicePdf = async (data: InvoiceData): Promise<Buffer> =>
+  renderInvoicePdf(data, await loadInvoiceImages(data.items.map((i) => i.imageUrl)));
+
+const renderInvoicePdf = (data: InvoiceData, images: Map<string, Buffer>): Promise<Buffer> =>
   new Promise((resolve, reject) => {
     try {
       const doc    = new PDFDocument({ size: "A4", margin: 0, autoFirstPage: true });
@@ -72,9 +80,7 @@ export const generateInvoicePdf = (data: InvoiceData): Promise<Buffer> =>
       const WHITE = "#ffffff";
 
       const fmt = (n: number) => `Rs. ${n.toFixed(2)}`;
-      const dateStr = new Date(data.createdAt).toLocaleDateString("en-IN", {
-        day: "numeric", month: "long", year: "numeric",
-      });
+      const dateStr = formatOrderDateTime(data.createdAt);
 
       // ── Header ─────────────────────────────────────────────────────────────
       doc.rect(MARGIN, MARGIN, CONTENT_W, 70).fill(DARK);
@@ -109,16 +115,23 @@ export const generateInvoicePdf = (data: InvoiceData): Promise<Buffer> =>
 
       const addr    = data.shippingAddress;
       const nameTxt = addr?.name ?? data.customerName;
-      doc.fillColor(DARK).font("Helvetica-Bold").fontSize(11).text(nameTxt, MARGIN + 18, y);
-      y += 16;
+      // Advance by the measured height so long names/addresses wrap instead of overlapping
+      const billLine = (text: string, gap: number) => {
+        const opts = { width: CONTENT_W * 0.55 };
+        doc.text(text, MARGIN + 18, y, opts);
+        y += doc.heightOfString(text, opts) + gap;
+      };
+      doc.fillColor(DARK).font("Helvetica-Bold").fontSize(11);
+      billLine(nameTxt, 3);
 
       doc.font("Helvetica").fontSize(9).fillColor("#5a5a5a");
-      if (addr?.line1) { doc.text(addr.line1, MARGIN + 18, y); y += 13; }
-      if (addr?.line2) { doc.text(addr.line2, MARGIN + 18, y); y += 13; }
-      if (addr?.city)  { doc.text(`${addr.city}, ${addr.state} - ${addr.pincode}`, MARGIN + 18, y); y += 13; }
-      if (addr?.phone) { doc.text(`Phone: ${addr.phone}`, MARGIN + 18, y); y += 13; }
+      if (addr?.line1) billLine(addr.line1, 3);
+      if (addr?.line2) billLine(addr.line2, 3);
+      if (addr?.city)  billLine(`${addr.city}, ${addr.state} - ${addr.pincode}`, 3);
+      if (addr?.phone) billLine(`Phone: ${addr.phone}`, 3);
       if (data.customerEmail) {
-        doc.fillColor(MUTED).text(data.customerEmail, MARGIN + 18, y); y += 13;
+        doc.fillColor(MUTED);
+        billLine(data.customerEmail, 3);
       }
 
       // Payment method (right column)
@@ -129,6 +142,15 @@ export const generateInvoicePdf = (data: InvoiceData): Promise<Buffer> =>
       const pmLabel = data.paymentMethod === "COD" ? "Cash on Delivery" : "Online (Razorpay)";
       doc.fillColor(DARK).font("Helvetica-Bold").fontSize(10)
         .text(pmLabel, MARGIN + CONTENT_W * 0.6, MARGIN + 128, {
+          width: CONTENT_W * 0.4 - 18, align: "right",
+        });
+
+      doc.fillColor(MUTED).font("Helvetica").fontSize(8)
+        .text("ORDER DATE & TIME", MARGIN + CONTENT_W * 0.6, MARGIN + 150, {
+          width: CONTENT_W * 0.4 - 18, align: "right",
+        });
+      doc.fillColor(DARK).font("Helvetica-Bold").fontSize(9)
+        .text(dateStr, MARGIN + CONTENT_W * 0.6, MARGIN + 163, {
           width: CONTENT_W * 0.4 - 18, align: "right",
         });
 
@@ -158,35 +180,81 @@ export const generateInvoicePdf = (data: InvoiceData): Promise<Buffer> =>
       // ── Items table ────────────────────────────────────────────────────────
       y = Math.max(y, MARGIN + 200) + 10;
 
-      // Header row
-      doc.rect(MARGIN, y, CONTENT_W, 22).fill(DARK);
-      doc.fillColor(WHITE).font("Helvetica-Bold").fontSize(8);
-      doc.text("ITEM",       MARGIN + 10,               y + 7, { width: CONTENT_W * 0.5 });
-      doc.text("QTY",        MARGIN + CONTENT_W * 0.5,  y + 7, { width: CONTENT_W * 0.12, align: "center" });
-      doc.text("UNIT PRICE", MARGIN + CONTENT_W * 0.62, y + 7, { width: CONTENT_W * 0.18, align: "right" });
-      doc.text("AMOUNT",     MARGIN + CONTENT_W * 0.8,  y + 7, { width: CONTENT_W * 0.2 - 10, align: "right" });
-      y += 22;
+      const PAGE_BOTTOM = 790; // footer starts at 800
+      const drawTableHeader = () => {
+        doc.rect(MARGIN, y, CONTENT_W, 22).fill(DARK);
+        doc.fillColor(WHITE).font("Helvetica-Bold").fontSize(8);
+        doc.text("ITEM",       MARGIN + 10,               y + 7, { width: CONTENT_W * 0.5 });
+        doc.text("QTY",        MARGIN + CONTENT_W * 0.5,  y + 7, { width: CONTENT_W * 0.12, align: "center" });
+        doc.text("UNIT PRICE", MARGIN + CONTENT_W * 0.62, y + 7, { width: CONTENT_W * 0.18, align: "right" });
+        doc.text("AMOUNT",     MARGIN + CONTENT_W * 0.8,  y + 7, { width: CONTENT_W * 0.2 - 10, align: "right" });
+        y += 22;
+      };
+      drawTableHeader();
 
+      const IMG_W = 38;
+      const IMG_H = 50;
       let rowBg = false;
       for (const item of data.items) {
-        const rowH = 20;
+        // Print orders have no product image, so they keep a compact row
+        const hasImage = !data.isPrintOrder;
+        const rowH     = hasImage ? IMG_H + 12 : 24;
+        if (y + rowH > PAGE_BOTTOM) {
+          doc.addPage();
+          y = MARGIN;
+          drawTableHeader();
+        }
         if (rowBg) doc.rect(MARGIN, y, CONTENT_W, rowH).fill("#faf9f7");
         rowBg = !rowBg;
 
-        const itemTotal = item.quantity * item.unitPrice + (item.bindingExtra ?? 0);
-        let label = item.name;
-        if (item.bindingType && item.bindingType !== "NONE") {
-          label += ` (${item.bindingType === "SPIRAL" ? "Spiral" : "Staple"} Binding)`;
+        const textX = hasImage ? MARGIN + 10 + IMG_W + 10 : MARGIN + 10;
+        const textW = MARGIN + CONTENT_W * 0.5 - textX;
+
+        if (hasImage) {
+          const imgX = MARGIN + 10;
+          const imgY = y + 6;
+          let drawn = false;
+          const image = item.imageUrl ? images.get(item.imageUrl) : undefined;
+          if (image) {
+            try {
+              doc.image(image, imgX, imgY, { fit: [IMG_W, IMG_H], align: "center", valign: "center" });
+              drawn = true;
+            } catch {
+              // Corrupt image data — fall through to the placeholder
+            }
+          }
+          if (!drawn) {
+            doc.rect(imgX, imgY, IMG_W, IMG_H).fill(BGLT);
+            doc.fillColor(MUTED).font("Helvetica").fontSize(6)
+              .text("No image", imgX, imgY + IMG_H / 2 - 3, { width: IMG_W, align: "center" });
+          }
+        }
+
+        const hasBinding = Boolean(item.bindingType && item.bindingType !== "NONE");
+        const itemTotal  = item.quantity * item.unitPrice + (item.bindingExtra ?? 0);
+        const textY      = y + (hasImage ? 10 : 7);
+
+        doc.fillColor(DARK).font("Helvetica").fontSize(9);
+        const nameOpts = { width: textW, height: hasImage ? 24 : 12, ellipsis: true };
+        doc.text(item.name, textX, textY, nameOpts);
+        if (hasBinding) {
+          const extra = item.bindingExtra ? ` (+ ${spiralChargeText(item.bindingExtra / item.quantity, item.quantity, fmt)})` : "";
+          doc.fillColor(MUTED).fontSize(8)
+            .text(`${item.bindingType === "SPIRAL" ? "Spiral" : "Staple"} Binding${extra}`, textX, textY + 27, { width: textW });
         }
 
         doc.fillColor(DARK).font("Helvetica").fontSize(9);
-        doc.text(label,            MARGIN + 10,               y + 6, { width: CONTENT_W * 0.5 - 10, ellipsis: true });
-        doc.text(String(item.quantity), MARGIN + CONTENT_W * 0.5,  y + 6, { width: CONTENT_W * 0.12, align: "center" });
-        doc.text(fmt(item.unitPrice),   MARGIN + CONTENT_W * 0.62, y + 6, { width: CONTENT_W * 0.18, align: "right" });
-        doc.text(fmt(itemTotal),        MARGIN + CONTENT_W * 0.8,  y + 6, { width: CONTENT_W * 0.2 - 10, align: "right" });
+        doc.text(String(item.quantity), MARGIN + CONTENT_W * 0.5,  textY, { width: CONTENT_W * 0.12, align: "center" });
+        doc.text(fmt(item.unitPrice),   MARGIN + CONTENT_W * 0.62, textY, { width: CONTENT_W * 0.18, align: "right" });
+        doc.text(fmt(itemTotal),        MARGIN + CONTENT_W * 0.8,  textY, { width: CONTENT_W * 0.2 - 10, align: "right" });
         y += rowH;
       }
 
+      // Keep the totals block together on one page
+      if (y + 100 > PAGE_BOTTOM) {
+        doc.addPage();
+        y = MARGIN;
+      }
       doc.rect(MARGIN, y, CONTENT_W, 0.5).fill("#e8e5df");
       y += 12;
 

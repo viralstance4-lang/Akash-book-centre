@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { getFeaturedBooks } from "../../api/featured.api";
-import { getBooks } from "../../api/books.api";
+import { getAllBooks } from "../../api/books.api";
 import { addToCart, getCart } from "../../api/cart.api";
 import ProductListingGrid from "../../components/ui/ProductListingGrid";
 import { useAuthStore } from "../../store/auth.store";
@@ -21,8 +21,8 @@ export default function BestSellersPage() {
 
   // Fall back to books flagged as featured when no curated best-seller list exists yet
   const { data: allBooksData, isLoading: allBooksLoading } = useQuery({
-    queryKey: ["books", { page: 1, limit: 500 }],
-    queryFn:  () => getBooks({ page: 1, limit: 500 }),
+    queryKey: ["books", "all"],
+    queryFn:  () => getAllBooks(),
     enabled:  !featuredLoading && featuredBooks.length === 0,
   });
 

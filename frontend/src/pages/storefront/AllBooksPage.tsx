@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
-import { getBooks } from "../../api/books.api";
+import { getAllBooks } from "../../api/books.api";
 import { addToCart, getCart } from "../../api/cart.api";
 import ProductListingGrid from "../../components/ui/ProductListingGrid";
 import { useAuthStore } from "../../store/auth.store";
@@ -12,8 +12,8 @@ export default function AllBooksPage() {
   const navigate        = useNavigate();
 
   const { data: booksData, isLoading } = useQuery({
-    queryKey: ["books", { page: 1, limit: 500 }],
-    queryFn:  () => getBooks({ page: 1, limit: 500 }),
+    queryKey: ["books", "all"],
+    queryFn:  () => getAllBooks(),
   });
 
   const { data: cartData } = useQuery({

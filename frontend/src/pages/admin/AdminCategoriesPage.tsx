@@ -4,7 +4,7 @@
  * Category + Subcategory management.
  *
  * Features:
- *  • Category: name + image upload (Cloudinary via backend)
+ *  • Category: name + image upload (ImageKit via backend)
  *  • Subcategory: name, belongs to a category
  *  • Tree-view: each category card lists its subcategories inline
  *  • Create / Edit / Delete for both levels

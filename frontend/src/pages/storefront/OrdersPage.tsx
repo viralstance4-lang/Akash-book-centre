@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { getOrders } from "../../api/orders.api";
 import type { OrderStatus } from "../../types";
+import { formatOrderDateTime } from "../../utils/formatDateTime";
 
 const ORDER_STATUS_STYLES: Record<OrderStatus, string> = {
   PENDING:          "bg-amber-100 text-amber-800",
@@ -21,13 +22,6 @@ const formatPrice = (value: number) =>
     currency: "INR",
     maximumFractionDigits: 0,
   }).format(value);
-
-const formatDate = (value: string) =>
-  new Intl.DateTimeFormat("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(value));
 
 export default function OrdersPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -67,6 +61,9 @@ export default function OrdersPage() {
         >
           Browse books
         </Link>
+        <Link to="/my-print-orders" className="mt-4 block text-sm text-text-muted underline underline-offset-2 hover:text-text-primary">
+          Looking for your print orders?
+        </Link>
       </div>
     );
   }
@@ -76,7 +73,12 @@ export default function OrdersPage() {
       {/* Header */}
       <div>
         <p className="text-[0.62rem] uppercase tracking-[0.28em] text-text-muted">Purchase history</p>
-        <h1 className="mt-1 font-serif text-2xl text-text-primary sm:text-4xl">Orders</h1>
+        <div className="mt-1 flex items-center justify-between gap-3">
+          <h1 className="font-serif text-2xl text-text-primary sm:text-4xl">Orders</h1>
+          <Link to="/my-print-orders" className="inline-flex items-center gap-1 text-sm font-medium text-text-muted hover:text-text-primary">
+            Print orders <ArrowRight size={13} />
+          </Link>
+        </div>
       </div>
 
       {/* Order cards */}
@@ -91,14 +93,14 @@ export default function OrdersPage() {
               {/* Left: id + date + status */}
               <div className="min-w-0">
                 <p className="font-serif text-base text-text-primary">#{order.id.slice(0, 8)}</p>
-                <p className="mt-0.5 text-[0.65rem] text-text-muted">{formatDate(order.createdAt)}</p>
+                <p className="mt-0.5 text-[0.65rem] text-text-muted">{formatOrderDateTime(order.createdAt)}</p>
                 <span className={`mt-1.5 inline-flex rounded-full px-2 py-0.5 text-[0.6rem] font-medium uppercase tracking-wide ${ORDER_STATUS_STYLES[order.status]}`}>
                   {order.status}
                 </span>
               </div>
               {/* Right: amount + view */}
               <div className="flex shrink-0 flex-col items-end gap-1.5">
-                <p className="font-serif text-base text-[#8f2d22]">{formatPrice(Number(order.totalAmount))}</p>
+                <p className="font-serif text-base text-[#8f2d22]">{formatPrice(Number(order.finalAmount ?? order.totalAmount))}</p>
                 <p className="text-[0.62rem] text-text-muted">{order.itemCount ?? order.items.length} item{(order.itemCount ?? order.items.length) !== 1 ? "s" : ""}</p>
                 <Link
                   to={`/orders/${order.id}`}
@@ -114,7 +116,7 @@ export default function OrdersPage() {
               <div className="min-w-0">
                 <p className="text-[0.68rem] uppercase tracking-[0.22em] text-text-muted">Order ID</p>
                 <p className="mt-2 truncate font-serif text-2xl text-text-primary">#{order.id.slice(0, 8)}</p>
-                <p className="mt-2 text-sm text-text-muted">{formatDate(order.createdAt)}</p>
+                <p className="mt-2 text-sm text-text-muted">{formatOrderDateTime(order.createdAt)}</p>
               </div>
               <div>
                 <p className="text-[0.68rem] uppercase tracking-[0.22em] text-text-muted">Status</p>
@@ -130,7 +132,7 @@ export default function OrdersPage() {
                 </p>
               </div>
               <div className="flex flex-col items-end justify-between">
-                <p className="font-serif text-2xl text-[#8f2d22]">{formatPrice(Number(order.totalAmount))}</p>
+                <p className="font-serif text-2xl text-[#8f2d22]">{formatPrice(Number(order.finalAmount ?? order.totalAmount))}</p>
                 <Link
                   to={`/orders/${order.id}`}
                   className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#1d1a17] px-4 py-2 text-sm text-white transition-all hover:-translate-y-0.5 hover:bg-black"

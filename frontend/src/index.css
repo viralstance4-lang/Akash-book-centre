@@ -12,6 +12,8 @@
 
   --font-serif: "Playfair Display", serif;
   --font-sans: "DM Sans", sans-serif;
+  /* Matches the hand-lettered "ABC" inside the logo artwork */
+  --font-logo: "Boogaloo", "DM Sans", sans-serif;
 }
 
 * {

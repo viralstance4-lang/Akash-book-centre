@@ -11,7 +11,8 @@ import {
   deleteBookImage as deleteBookImageService,
   reorderBookImages as reorderBookImagesService,
 } from "./books.service";
-import { getBooksQuerySchema } from "./books.schema";
+import { getBooksQuerySchema, searchBooksQuerySchema } from "./books.schema";
+import { searchBookIds } from "./books.search";
 
 export const listBooks: RequestHandler = async (req, res, next) => {
   try {
@@ -22,6 +23,21 @@ export const listBooks: RequestHandler = async (req, res, next) => {
       success: true,
       message: "Books fetched successfully",
       data: books,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** Ranked ids only — for pages that already hold the books and just need to know which match. */
+export const searchBooks: RequestHandler = async (req, res, next) => {
+  try {
+    const { q } = searchBooksQuerySchema.parse(req.query);
+
+    res.status(200).json({
+      success: true,
+      message: "Search completed",
+      data: { ids: await searchBookIds(q) },
     });
   } catch (error) {
     next(error);

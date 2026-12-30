@@ -1,31 +1,26 @@
 import { z } from "zod";
 
-export const createCouponSchema = z.object({
-  code: z.string().min(3).max(20).toUpperCase(),
+const couponFields = z.object({
+  code: z.string().trim().min(3).max(20).toUpperCase(),
   discountType: z.enum(["percentage", "fixed"]),
   discountValue: z.number().positive(),
-  minOrderAmount: z.number().positive().optional(),
-  maxUses: z.number().int().positive().optional(),
-  isActive: z.boolean().optional().default(true),
-  expiresAt: z.string().optional(),
+  minOrderAmount: z.number().positive().nullable().optional(),
+  // null == unlimited
+  maxUses: z.number().int().positive().nullable().optional(),
+  isActive: z.boolean().optional(),
+  startsAt: z.string().datetime({ offset: true }).nullable().optional(),
+  expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
+  appliesTo: z.enum(["ALL", "SELECTED"]).optional(),
+  bookIds: z.array(z.string().uuid()).max(500).optional(),
+  categoryIds: z.array(z.string().uuid()).max(100).optional(),
 });
+
+export const createCouponSchema = couponFields;
+export const updateCouponSchema = couponFields.partial();
 
 export const validateCouponSchema = z.object({
-  code: z.string().min(1),
-  orderAmount: z.number().positive(),
+  code: z.string().trim().min(1),
 });
 
-export const updateCouponSchema = z.object({
-  code: z.string().min(3).max(20).toUpperCase().optional(),
-  discountType: z.enum(["percentage", "fixed"]).optional(),
-  discountValue: z.number().positive().optional(),
-  minOrderAmount: z.number().positive().nullable().optional(),
-  // null == unlimited uses (see coupons.service.ts validateCoupon); negative values would
-  // otherwise make `usedCount >= maxUses` always true and silently brick the coupon.
-  maxUses: z.number().int().min(0).nullable().optional(),
-  isActive: z.boolean().optional(),
-  expiresAt: z.string().nullable().optional(),
-}).refine(
-  (data) => !(data.discountType === "percentage" && data.discountValue !== undefined && data.discountValue > 100),
-  { message: "Percentage discount cannot exceed 100%", path: ["discountValue"] },
-);
+export type CreateCouponInput = z.infer<typeof createCouponSchema>;
+export type UpdateCouponInput = z.infer<typeof updateCouponSchema>;

@@ -4,9 +4,9 @@ import { createCouponSchema, updateCouponSchema, validateCouponSchema } from "./
 
 export const validateCoupon = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { code, orderAmount } = validateCouponSchema.parse(req.body);
+    const { code } = validateCouponSchema.parse(req.body);
     const userId = req.user!.id;
-    const result = await couponsService.validateCoupon(code, orderAmount, userId);
+    const result = await couponsService.previewCoupon(code, userId);
     res.json({ success: true, message: "Coupon applied", data: result });
   } catch (err) { next(err); }
 };

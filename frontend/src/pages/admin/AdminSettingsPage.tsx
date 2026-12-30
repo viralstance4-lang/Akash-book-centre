@@ -195,7 +195,7 @@ export default function AdminSettingsPage() {
             onChange={(e) => setSpiralBindingPrice(Number(e.target.value))}
             className="w-full rounded-xl border border-black/10 bg-[#f8f4ee] px-4 py-2.5 text-sm outline-none focus:border-black/25 focus:bg-white" />
           <p className="mt-1.5 text-xs text-text-muted">
-            Added to product price when customer selects Spiral Binding. Currently: <strong>₹{spiralBindingPrice}</strong>
+            Default charge per copy when a customer selects Spiral Binding. A book with its own charge (Admin → Books) uses that instead. Currently: <strong>₹{spiralBindingPrice}</strong>
           </p>
         </div>
       </div>

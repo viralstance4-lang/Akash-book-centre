@@ -17,11 +17,10 @@ const schema = z.object({
   JWT_REFRESH_SECRET:     z.string().min(1),
   JWT_ACCESS_EXPIRES_IN:  z.string().min(1),
   JWT_REFRESH_EXPIRES_IN: z.string().min(1),
-  CLOUDINARY_CLOUD_NAME:  z.string().min(1),
-  CLOUDINARY_API_KEY:     z.string().min(1),
-  CLOUDINARY_API_SECRET:  z.string().min(1),
+  /** Private API key from ImageKit > Developer options — server only, never sent to the browser */
+  IMAGEKIT_PRIVATE_KEY:   z.string().min(1),
 
-  // ── AWS S3 (print-order PDFs only — product images stay on Cloudinary) ──────
+  // ── AWS S3 (print-order PDFs only — product images live on ImageKit) ──────
   /** Region of the S3 bucket, e.g. "us-east-1" */
   AWS_REGION:            z.string().optional(),
   AWS_ACCESS_KEY_ID:     z.string().optional(),

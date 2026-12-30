@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import prisma from "../../lib/prisma";
-import { deleteImage } from "../../lib/cloudinary";
+import { deleteImage } from "../../lib/imagekit";
 import { uploadFile, deleteFile } from "../../lib/s3";
 import AppError from "../../lib/AppError";
 import razorpay from "../../config/razorpay";
@@ -147,9 +147,9 @@ export const createPrintOrder = async (
   // ── Authoritative server-side page counting ──────────────────────────────
   // Count pages from actual uploaded buffers — do not trust the frontend count.
   // Falls back to the frontend-reported count only when server detection yields 0
-  // (e.g. heavily compressed or encrypted PDF that the regex cannot parse).
-  const serverPageCounts: number[] = files.map((f) =>
-    countPdfPagesFromBuffer(f.buffer),
+  // (e.g. encrypted or corrupted PDF that pdf-lib cannot parse).
+  const serverPageCounts: number[] = await Promise.all(
+    files.map((f) => countPdfPagesFromBuffer(f.buffer)),
   );
 
   const frontendPageCounts: number[] = (() => {
@@ -215,7 +215,7 @@ export const createPrintOrder = async (
   console.log(`[PRINT PRICING] Grand total    : ₹${totalPrice}`);
   console.log("[PRINT PRICING] ─────────────────────────────────────────");
 
-  // ── Upload all PDFs to S3 (product images stay on Cloudinary — see s3.ts) ──
+  // ── Upload all PDFs to S3 (product images live on ImageKit — see s3.ts) ──
   const uploadedFiles = await Promise.all(
     files.map((file, idx) =>
       uploadFile(file, "print-orders").then((r) => ({
@@ -481,7 +481,7 @@ export const verifyPrintOrderPayment = async (
 
 export const getUserPrintOrders = async (userId: string) =>
   prisma.printOrder.findMany({
-    where:   { userId },
+    where:   { userId, status: { notIn: ["AWAITING_PAYMENT", "PAYMENT_FAILED"] } },
     include: { files: { orderBy: { order: "asc" } } },
     orderBy: { createdAt: "desc" },
   });

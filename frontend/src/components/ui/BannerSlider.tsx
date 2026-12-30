@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import type { Banner } from "../../api/banners.api";
-import { optimizeImage } from "../../utils/cloudinaryImage";
+import { optimizeImage } from "../../utils/optimizeImage";
 
 type BannerSliderProps = {
   banners: Banner[];

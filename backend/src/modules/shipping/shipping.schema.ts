@@ -8,6 +8,7 @@ export const stateRateSchema = z.object({
 export const updateShippingConfigSchema = z.object({
   isShippingEnabled:     z.boolean().optional(),
   isCodEnabled:          z.boolean().optional(),
+  codRadiusKm:           z.number().positive("COD distance must be more than 0 km").max(100, "COD distance can be at most 100 km").optional(),
   distanceThreshold:     z.number().min(0).max(500).optional(),
   perKmRate:             z.number().min(0).max(100_000).optional(),
   freeDeliveryThreshold: z.number().min(0).max(1_000_000).optional(),

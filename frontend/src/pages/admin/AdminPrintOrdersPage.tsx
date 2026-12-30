@@ -2,10 +2,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AxiosError } from "axios";
 import {
   AlertTriangle, Check, ChevronDown, ChevronUp, Download,
-  Eye, Loader2, Mail, MapPin, Phone, Settings, Share2, Trash2, User,
+  Eye, FolderDown, Loader2, Mail, MapPin, Phone, Settings, Share2, Trash2, User,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useAuthStore } from "../../store/auth.store";
+import { ToastViewport, useToast } from "../../components/ui/Toast";
+import { usePrintFileDownloads } from "../../hooks/usePrintFileDownloads";
 import {
   deletePrintOrder,
   getAdminPrintOrders, getPrintSettings,
@@ -44,50 +45,6 @@ const formatPrice = (v: number) =>
 
 const formatDate = (iso: string) =>
   new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
-
-// ─── PDF helpers (use backend proxy — sets Content-Type: application/pdf) ────
-const API_BASE = import.meta.env.VITE_API_URL ?? "http://localhost:3000/api/v1";
-
-/** Open a PrintFile in a new browser tab as a real PDF */
-async function openPdfInBrowser(fileId: string): Promise<void> {
-  // Open the window immediately (within click handler) to avoid popup blockers,
-  // then navigate it to the blob URL once the authenticated fetch completes.
-  const win = window.open("", "_blank");
-  if (!win) return;
-  try {
-    const token = useAuthStore.getState().accessToken;
-    const resp  = await fetch(`${API_BASE}/pdf/view/${fileId}`, {
-      headers:     token ? { Authorization: `Bearer ${token}` } : {},
-      credentials: "include",
-    });
-    if (!resp.ok) throw new Error("fetch failed");
-    const blob = await resp.blob();
-    const url  = URL.createObjectURL(blob);
-    win.location.href = url;
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  } catch {
-    win.close();
-  }
-}
-
-/** Download a PrintFile as a named .pdf file */
-async function downloadPdfFromApi(fileId: string, fileName: string): Promise<void> {
-  const token = useAuthStore.getState().accessToken;
-  const resp  = await fetch(`${API_BASE}/pdf/download/${fileId}`, {
-    headers:     token ? { Authorization: `Bearer ${token}` } : {},
-    credentials: "include",
-  });
-  if (!resp.ok) throw new Error("download failed");
-  const blob     = await resp.blob();
-  const url      = URL.createObjectURL(blob);
-  const a        = document.createElement("a");
-  a.href         = url;
-  a.download     = fileName.toLowerCase().endsWith(".pdf") ? fileName : `${fileName}.pdf`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 5_000);
-}
 
 // ─── Delete-confirmation modal ─────────────────────────────────────────────────
 function DeleteModal({
@@ -148,8 +105,8 @@ export default function AdminPrintOrdersPage() {
   const [page,          setPage]          = useState(1);
   const [expandedId,    setExpandedId]    = useState<string | null>(null);
   const [deleteTarget,  setDeleteTarget]  = useState<string | null>(null);
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [viewingId,     setViewingId]     = useState<string | null>(null);
+  const { toast, showToast } = useToast();
+  const { busyKey, viewFile, downloadFile, downloadAll } = usePrintFileDownloads((m) => showToast(false, m));
   const [statusError,   setStatusError]   = useState("");
   const [settingsError, setSettingsError] = useState("");
   const [deleteError,   setDeleteError]   = useState("");
@@ -243,21 +200,10 @@ export default function AdminPrintOrdersPage() {
   const totalPages = ordersData?.data.totalPages ?? 1;
   const toggle = (id: string) => setExpandedId((prev) => (prev === id ? null : id));
 
-  const handleView = async (fileId: string) => {
-    setViewingId(fileId);
-    await openPdfInBrowser(fileId);
-    setViewingId(null);
-  };
-
-  const handleDownload = async (fileId: string, name: string) => {
-    setDownloadingId(fileId);
-    await downloadPdfFromApi(fileId, name);
-    setDownloadingId(null);
-  };
-
   // ── Render ──────────────────────────────────────────────────────────────────
   return (
     <>
+      <ToastViewport toast={toast} />
       {/* Delete confirmation modal (portal-level) */}
       {deleteTarget && (
         <DeleteModal
@@ -563,10 +509,21 @@ export default function AdminPrintOrdersPage() {
                     {/* Right column — price, status dropdown, actions */}
                     <div className="flex flex-row flex-wrap items-center gap-2 sm:flex-col sm:items-end sm:gap-2.5 shrink-0">
 
-                      {/* Price */}
-                      <span className="font-serif text-xl text-[#8f2d22]">
-                        {formatPrice(Number(order.totalPrice))}
-                      </span>
+                      {/* Price — grand total (what the customer paid) with print/delivery breakdown */}
+                      {(() => {
+                        const printCost    = Number(order.totalPrice) || 0;
+                        const deliveryCost = Number(order.deliveryCharge) || 0;
+                        return (
+                          <div className="flex flex-col sm:items-end">
+                            <span className="font-serif text-xl text-[#8f2d22]">
+                              {formatPrice(printCost + deliveryCost)}
+                            </span>
+                            <span className="text-[11px] text-text-muted">
+                              Print {formatPrice(printCost)} + {deliveryCost > 0 ? `Delivery ${formatPrice(deliveryCost)}` : "Free delivery"}
+                            </span>
+                          </div>
+                        );
+                      })()}
 
                       {/* Status dropdown */}
                       <select
@@ -595,7 +552,21 @@ export default function AdminPrintOrdersPage() {
                       )}
 
                       {/* Expand + Delete row */}
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {/* Every PDF of the order in one ZIP */}
+                        {files.length > 1 && (
+                          <button
+                            type="button"
+                            title="Download every PDF of this order in one ZIP"
+                            disabled={busyKey === `zip:${order.id}`}
+                            onClick={() => downloadAll(order.id)}
+                            className="flex items-center gap-1 rounded-full bg-[#1d1a17] px-3 py-1.5 text-xs text-white transition-colors hover:bg-black disabled:opacity-60"
+                          >
+                            {busyKey === `zip:${order.id}` ? <Loader2 size={12} className="animate-spin" /> : <FolderDown size={12} />}
+                            Download All ({files.length})
+                          </button>
+                        )}
+
                         {/* Expand/collapse PDFs */}
                         <button
                           type="button"
@@ -676,29 +647,29 @@ export default function AdminPrintOrdersPage() {
                                 {f.copies} {f.copies === 1 ? "copy" : "copies"}
                               </span>
 
-                              {/* View — fetch via backend proxy → blob → new tab */}
+                              {/* View */}
                               <button
                                 type="button"
                                 title="Open PDF in new tab"
-                                disabled={viewingId === f.id}
-                                onClick={() => handleView(f.id)}
+                                disabled={busyKey === `view:${f.id}`}
+                                onClick={() => viewFile(f.id)}
                                 className="flex items-center gap-1.5 rounded-full border border-black/10 px-3 py-1.5 text-xs text-text-primary transition-colors hover:bg-[#f4efe7] disabled:opacity-50"
                               >
-                                {viewingId === f.id
+                                {busyKey === `view:${f.id}`
                                   ? <Loader2 size={12} className="animate-spin" />
                                   : <Eye size={12} />}
                                 View
                               </button>
 
-                              {/* Download — fetch via backend proxy → blob → save-as */}
+                              {/* Download */}
                               <button
                                 type="button"
                                 title="Download PDF"
-                                disabled={downloadingId === f.id}
-                                onClick={() => handleDownload(f.id, f.originalName)}
+                                disabled={busyKey === `file:${f.id}`}
+                                onClick={() => downloadFile(f.id)}
                                 className="flex items-center gap-1.5 rounded-full border border-black/10 px-3 py-1.5 text-xs text-text-primary transition-colors hover:bg-[#f4efe7] disabled:opacity-50"
                               >
-                                {downloadingId === f.id
+                                {busyKey === `file:${f.id}`
                                   ? <Loader2 size={12} className="animate-spin" />
                                   : <Download size={12} />}
                                 Download

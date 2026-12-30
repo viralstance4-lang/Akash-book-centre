@@ -1,58 +1,69 @@
-import cloudinary from "../../lib/cloudinary";
+import AppError from "../../lib/AppError";
+import { deleteImage, imagekitRequest } from "../../lib/imagekit";
 import prisma from "../../lib/prisma";
 
 type ResourceType = "image" | "video";
 type SortDirection = "asc" | "desc";
 
-/** Every Cloudinary asset lives under this folder prefix (see lib/cloudinary.ts's
- * uploadImage) — scoping listMedia to it keeps the library to this app's own
- * uploads even if the Cloudinary account is ever shared with something else. */
-const FOLDER_PREFIX = "bookstore/";
+/** Every image this app uploads lives under this folder (see lib/imagekit.ts's uploadImage). */
+const FOLDER = "/bookstore/";
+const PAGE_SIZE = 60;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type ListMediaParams = {
   resourceType: ResourceType;
+  /** Offset of the next page, as returned in `nextCursor`. */
   nextCursor?: string;
   /** "asc" = oldest first — the default, since finding old files to clean up is the point. */
   sort?: SortDirection;
-  /** Both inclusive-ish, "YYYY-MM-DD". Silently ignored if not in that shape. */
+  /** "YYYY-MM-DD", from inclusive / to exclusive. Silently ignored if not in that shape. */
   dateFrom?: string;
   dateTo?: string;
 };
 
-export const listMedia = async ({ resourceType, nextCursor, sort = "asc", dateFrom, dateTo }: ListMediaParams) => {
-  const clauses = [`resource_type:${resourceType}`, `folder=${FOLDER_PREFIX}*`];
-  if (dateFrom && DATE_RE.test(dateFrom)) clauses.push(`uploaded_at>${dateFrom}`);
-  if (dateTo && DATE_RE.test(dateTo)) clauses.push(`uploaded_at<${dateTo}`);
+type ImageKitFile = {
+  fileId: string;
+  name: string;
+  url: string;
+  size: number;
+  width?: number;
+  height?: number;
+  createdAt: string;
+};
 
-  const result = await cloudinary.search
-    .expression(clauses.join(" AND "))
-    .sort_by("created_at", sort)
-    .max_results(60)
-    .next_cursor(nextCursor)
-    .execute();
+const readJson = async <T>(response: Response): Promise<T> => {
+  if (!response.ok) throw new AppError(`ImageKit request failed (${response.status})`, 502, "IMAGEKIT_ERROR");
+  return (await response.json()) as T;
+};
+
+export const listMedia = async ({ resourceType, nextCursor, sort = "asc", dateFrom, dateTo }: ListMediaParams) => {
+  const clauses = [`path : "${FOLDER}"`];
+  if (dateFrom && DATE_RE.test(dateFrom)) clauses.push(`createdAt >= "${dateFrom}"`);
+  if (dateTo && DATE_RE.test(dateTo)) clauses.push(`createdAt < "${dateTo}"`);
+
+  const skip = Math.max(0, Number.parseInt(nextCursor ?? "0", 10) || 0);
+  const params = new URLSearchParams({
+    searchQuery: clauses.join(" AND "),
+    fileType:    resourceType === "video" ? "non-image" : "image",
+    sort:        sort === "desc" ? "DESC_CREATED" : "ASC_CREATED",
+    skip:        String(skip),
+    // One extra row tells us whether there is a next page.
+    limit:       String(PAGE_SIZE + 1),
+  });
+
+  const files = await readJson<ImageKitFile[]>(await imagekitRequest(`/files?${params}`));
 
   return {
-    resources: result.resources as Array<{
-      public_id: string;
-      secure_url: string;
-      resource_type: string;
-      format: string;
-      bytes: number;
-      width?: number;
-      height?: number;
-      created_at: string;
-    }>,
-    nextCursor: (result.next_cursor as string | undefined) ?? null,
-    totalCount: (result.total_count as number | undefined) ?? null,
+    resources:  files.slice(0, PAGE_SIZE),
+    nextCursor: files.length > PAGE_SIZE ? String(skip + PAGE_SIZE) : null,
   };
 };
 
 /**
- * Every Cloudinary publicId currently referenced by a live DB record. Used to warn
+ * Every ImageKit file id currently referenced by a live DB record. Used to warn
  * an admin before they delete an asset that's still shown somewhere on the site —
- * deleting here only removes the Cloudinary file, it never touches these rows, so
+ * deleting here only removes the ImageKit file, it never touches these rows, so
  * an in-use deletion leaves a broken image behind instead of a crash.
  */
 export const getInUsePublicIds = async (): Promise<Set<string>> => {
@@ -81,50 +92,51 @@ export const getInUsePublicIds = async (): Promise<Set<string>> => {
   return ids;
 };
 
-export const deleteMediaAsset = async (publicId: string, resourceType: ResourceType): Promise<void> => {
-  await cloudinary.uploader.destroy(publicId, { resource_type: resourceType });
-};
+export const deleteMediaAsset = (fileId: string): Promise<void> => deleteImage(fileId);
 
 /**
- * Deletes many assets in one go via Cloudinary's delete_resources — chunked to 100
- * ids per call (Cloudinary's own cap on that endpoint) even though callers today
- * never select more than one page (60) at a time.
+ * Deletes up to 100 files (ImageKit's own cap, enforced by bulkDeleteMediaSchema)
+ * in one go. ImageKit rejects the whole batch with a 404 if any id is already
+ * gone, so those are dropped and the rest retried once.
  */
-export const deleteMediaAssets = async (
-  publicIds: string[],
-  resourceType: ResourceType,
-): Promise<{ deleted: string[]; notFound: string[] }> => {
-  const deleted: string[] = [];
-  const notFound: string[] = [];
+export const deleteMediaAssets = async (fileIds: string[]): Promise<{ deleted: string[]; notFound: string[] }> => {
+  const send = (ids: string[]) =>
+    imagekitRequest("/files/batch/deleteByFileIds", {
+      method:  "POST",
+      headers: { "Content-Type": "application/json" },
+      body:    JSON.stringify({ fileIds: ids }),
+    });
 
-  for (let i = 0; i < publicIds.length; i += 100) {
-    const chunk = publicIds.slice(i, i + 100);
-    const result = await cloudinary.api.delete_resources(chunk, { resource_type: resourceType });
-    const statuses = result.deleted as Record<string, string>;
-    for (const [id, status] of Object.entries(statuses)) {
-      (status === "deleted" ? deleted : notFound).push(id);
-    }
+  const first = await send(fileIds);
+  if (first.status !== 404) {
+    await readJson(first);
+    return { deleted: fileIds, notFound: [] };
   }
 
-  return { deleted, notFound };
+  const { missingFileIds = [] } = (await first.json()) as { missingFileIds?: string[] };
+  const remaining = fileIds.filter((id) => !missingFileIds.includes(id));
+  if (remaining.length > 0) await readJson(await send(remaining));
+  return { deleted: remaining, notFound: missingFileIds };
 };
 
-/**
- * Cloudinary's account-wide usage for this billing cycle. On the Free plan storage,
- * bandwidth and transformations all draw from one shared "credits" pool rather than
- * having their own hard caps, so creditsUsedPercent is the number that actually
- * matters — storageBytes alone can look small while the account is still over quota.
- */
+/** Included in ImageKit's Lite plan; usage above these is billed per GB, not blocked. */
+const INCLUDED_BANDWIDTH_BYTES = 40e9;
+const INCLUDED_STORAGE_BYTES   = 10e9;
+
+/** This calendar month's ImageKit usage against what the plan includes. */
 export const getUsage = async () => {
-  const usage = await cloudinary.api.usage();
+  const day   = (d: Date) => d.toISOString().slice(0, 10);
+  const now   = new Date();
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const end   = new Date(now.getTime() + 24 * 60 * 60 * 1000); // endDate is exclusive
+
+  const usage = await readJson<{ bandwidthBytes: number; mediaLibraryStorageBytes: number }>(
+    await imagekitRequest(`/accounts/usage?startDate=${day(start)}&endDate=${day(end)}`),
+  );
   return {
-    plan:               usage.plan as string,
-    storageBytes:       (usage.storage?.usage as number | undefined) ?? 0,
-    bandwidthBytes:     (usage.bandwidth?.usage as number | undefined) ?? 0,
-    resourceCount:      (usage.resources as number | undefined) ?? 0,
-    creditsUsed:         usage.credits?.usage as number | undefined,
-    creditsLimit:        usage.credits?.limit as number | undefined,
-    creditsUsedPercent:  usage.credits?.used_percent as number | undefined,
-    lastUpdated:         usage.last_updated as string | undefined,
+    storageBytes:           usage.mediaLibraryStorageBytes,
+    storageIncludedBytes:   INCLUDED_STORAGE_BYTES,
+    bandwidthBytes:         usage.bandwidthBytes,
+    bandwidthIncludedBytes: INCLUDED_BANDWIDTH_BYTES,
   };
 };

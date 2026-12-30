@@ -10,8 +10,10 @@ type RetryableRequestConfig = InternalAxiosRequestConfig & {
   _retry?: boolean;
 };
 
+export const API_BASE_URL: string = import.meta.env.VITE_API_URL ?? "http://localhost:3000/api/v1";
+
 const api: AxiosInstance = axios.create({
-  baseURL: import.meta.env.VITE_API_URL ?? "http://localhost:3000/api/v1",
+  baseURL: API_BASE_URL,
   withCredentials: true,
 });
 

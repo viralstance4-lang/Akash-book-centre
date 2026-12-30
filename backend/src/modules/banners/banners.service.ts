@@ -1,5 +1,5 @@
 import AppError from "../../lib/AppError";
-import { deleteImage, uploadImage } from "../../lib/cloudinary";
+import { deleteImage, uploadImage } from "../../lib/imagekit";
 import prisma from "../../lib/prisma";
 
 type FileLike = { buffer: Buffer };
@@ -55,7 +55,7 @@ export const updateBanner = async (
     // Keep legacy field in sync with desktop image
     updateData.imageUrl = uploaded.url;
     updateData.publicId = uploaded.publicId;
-    // Delete old desktop image from Cloudinary
+    // Delete old desktop image from ImageKit
     const oldDesktopId = banner.desktopPublicId ?? banner.publicId;
     if (oldDesktopId) await deleteImage(oldDesktopId).catch(() => {});
   }
@@ -75,7 +75,7 @@ export const deleteBanner = async (id: string) => {
   if (!banner) throw new AppError("Banner not found", 404, "BANNER_NOT_FOUND");
   await prisma.banner.delete({ where: { id } });
 
-  // Collect all Cloudinary public IDs to remove (avoid duplicates)
+  // Collect all ImageKit file IDs to remove (avoid duplicates)
   const seen = new Set<string>();
   const toDelete: string[] = [];
   for (const pid of [banner.desktopPublicId, banner.mobilePublicId, banner.publicId]) {

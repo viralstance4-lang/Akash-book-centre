@@ -6,6 +6,8 @@ import { getCart } from "../../api/cart.api";
 import { placeOrder, verifyPayment } from "../../api/orders.api";
 import { validateCoupon, type CouponValidation } from "../../api/coupons.api";
 import { getSettings } from "../../api/settings.api";
+import { getCodStatus } from "../../utils/codEligibility";
+import { spiralChargeFor, spiralChargeText } from "../../utils/spiralCharge";
 import { getShippingSettings, previewShippingCharge } from "../../api/shipping.api";
 import { useAuthStore } from "../../store/auth.store";
 import type { ShippingAddress } from "../../types";
@@ -19,7 +21,7 @@ import {
 import AddressAutocomplete, { reverseGeocode, geocodePincode, type PlaceSelection } from "../../components/checkout/AddressAutocomplete";
 import MapPinPicker from "../../components/checkout/MapPinPicker";
 import { loadRazorpayScript } from "../../utils/loadRazorpay";
-import { optimizeImage } from "../../utils/cloudinaryImage";
+import { optimizeImage } from "../../utils/optimizeImage";
 
 type ShippingField = keyof ShippingAddress;
 type CheckoutOrder = { id: string; razorpayOrderId?: string };
@@ -81,7 +83,7 @@ export default function CheckoutPage() {
   const { data, isLoading } = useQuery({ queryKey: ["cart"], queryFn: getCart });
   const { data: settingsData } = useQuery({ queryKey: ["site-settings"], queryFn: getSettings });
   const { data: shippingData } = useQuery({ queryKey: ["shipping-settings"], queryFn: getShippingSettings });
-  const spiralPrice = Number(settingsData?.data?.spiralBindingPrice ?? 30);
+  const defaultSpiralPrice = settingsData?.data?.spiralBindingPrice;
   const shippingSettings = shippingData;
 
   const cart = data?.data;
@@ -89,10 +91,14 @@ export default function CheckoutPage() {
 
   const hasPrintBook     = useMemo(() => items.some((item) => item.book.isPrintBook === true), [items]);
   const hasSpiralBinding = useMemo(() => items.some((item) => item.bindingType === "SPIRAL"), [items]);
-  // Defaults to enabled while settings are still loading, so the COD option doesn't
-  // flash blocked and then re-appear once the query resolves.
-  const codGloballyEnabled = shippingSettings ? shippingSettings.isCodEnabled !== false : true;
-  const codBlocked       = hasPrintBook || hasSpiralBinding || !codGloballyEnabled;
+  const codStatus = getCodStatus({
+    isCodEnabled:     shippingSettings?.isCodEnabled ?? false,
+    radiusKm:         shippingSettings?.codRadiusKm ?? 3,
+    hasPrintBook,
+    hasSpiralBinding,
+    distanceKm: preciseLocation ? haversineKm(SHOP.lat, SHOP.lng, preciseLocation.lat, preciseLocation.lng) : null,
+  });
+  const codBlocked = codStatus.state !== "available";
 
   // Auto-switch to ONLINE when COD is blocked
   useEffect(() => {
@@ -184,6 +190,7 @@ export default function CheckoutPage() {
         delivery?.type === "UNKNOWN" ? undefined : (delivery?.type ?? undefined),
         preciseLocation?.lat ?? undefined,
         preciseLocation?.lng ?? undefined,
+        appliedCoupon?.coupon.code,
       ),
     onSuccess: async (response, variables) => {
       const order = response.data as CheckoutOrder;
@@ -195,17 +202,17 @@ export default function CheckoutPage() {
         return;
       }
       if (!isRazorpayConfigured || !order.razorpayOrderId) {
-        setSubmitError("Payment gateway not configured. Please use Cash on Delivery.");
+        setSubmitError("Online payment is not available right now. Please contact the store.");
         return;
       }
       try {
         await loadRazorpayScript();
       } catch {
-        setSubmitError("Couldn't load the payment gateway. Please check your connection and try again, or use Cash on Delivery.");
+        setSubmitError("Couldn't load the payment gateway. Please check your connection and try again.");
         return;
       }
       if (!window.Razorpay) {
-        setSubmitError("Payment gateway not configured. Please use Cash on Delivery.");
+        setSubmitError("Online payment is not available right now. Please contact the store.");
         return;
       }
       const rzp = new window.Razorpay({
@@ -220,16 +227,26 @@ export default function CheckoutPage() {
       });
       rzp.open();
     },
-    onError: (error: any) => setSubmitError(error.response?.data?.message ?? "Couldn't place your order."),
+    onError: (error: any) => {
+      const { code, message } = error.response?.data ?? {};
+      // The coupon stopped being valid since it was applied: drop it so the total
+      // shown is the one that would really be charged, and let the customer decide.
+      if (appliedCoupon && typeof code === "string" && code.includes("COUPON")) {
+        setAppliedCoupon(null);
+        setCouponError(message ?? "This coupon can't be used");
+        setSubmitError(`${message ?? "This coupon can't be used"}. The coupon was removed — please check the new total and try again.`);
+        return;
+      }
+      setSubmitError(message ?? "Couldn't place your order.");
+    },
   });
 
   const subtotal = useMemo(() => items.reduce((sum, item) => sum + Number(item.book.price) * item.quantity, 0), [items]);
   const bindingTotal = useMemo(
-    () => items.reduce((sum, item) => sum + (item.bindingType === "SPIRAL" ? spiralPrice : 0), 0),
-    [items, spiralPrice],
+    () => items.reduce((sum, item) => sum + (item.bindingType === "SPIRAL" ? spiralChargeFor(item.book, defaultSpiralPrice) * item.quantity : 0), 0),
+    [items, defaultSpiralPrice],
   );
   const totalAmount = subtotal + bindingTotal;
-  const discount = appliedCoupon?.discount ?? 0;
 
   // Billing weight = book weights + 0.15 kg packaging (mirrors backend PACKAGING_WEIGHT_KG)
   // Minimum 1 kg enforced by ShippingService.sanitize
@@ -360,13 +377,17 @@ export default function CheckoutPage() {
   // No extra discount for paying online — customer pays exactly the billed total.
   const prepaidDiscount = 0;
 
-  const finalAmount = totalAmount + deliveryCharge - discount - prepaidDiscount;
+  // Online payments can't be below ₹1 — mirrors orders.service.ts
+  const payable = totalAmount + deliveryCharge;
+  const discount = Math.min(appliedCoupon?.discount ?? 0, paymentMethod === "ONLINE" ? Math.max(payable - 1, 0) : payable);
+
+  const finalAmount = payable - discount - prepaidDiscount;
 
   const handleApplyCoupon = async () => {
     if (!couponCode.trim()) return;
     setCouponLoading(true); setCouponError("");
     try {
-      const result = await validateCoupon(couponCode.trim(), subtotal);
+      const result = await validateCoupon(couponCode.trim());
       setAppliedCoupon(result.data);
     } catch (e: any) {
       setCouponError(e?.response?.data?.message ?? "Invalid coupon"); setAppliedCoupon(null);
@@ -397,6 +418,10 @@ export default function CheckoutPage() {
       setUsingCurrentLocation(false);
       setPreciseLocation(null);
       setCurrentLocationAccuracy(null);
+    } else if (field === "pincode" && form.pincode.trim().length === 6) {
+      // Replacing a complete PIN means a different area: drop the old coordinates
+      // so distance, delivery charge and COD are worked out again for the new PIN.
+      setPreciseLocation(null);
     }
   };
 
@@ -475,24 +500,7 @@ export default function CheckoutPage() {
           <section className="rounded-2xl border border-black/8 bg-white p-5">
             <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-text-muted">Payment Method</p>
 
-            {hasPrintBook && (
-              <div className="mb-3 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-                <span className="mt-0.5 shrink-0 text-amber-500">⚠</span>
-                <p className="text-xs text-amber-700 leading-relaxed">
-                  This order contains <strong>Print Books</strong> — Cash on Delivery is unavailable. Only online payment is accepted.
-                </p>
-              </div>
-            )}
-            {!hasPrintBook && hasSpiralBinding && (
-              <div className="mb-3 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-                <span className="mt-0.5 shrink-0 text-amber-500">⚠</span>
-                <p className="text-xs text-amber-700 leading-relaxed">
-                  Cash on Delivery is unavailable for <strong>Spiral Binding</strong> orders. Online payment required.
-                </p>
-              </div>
-            )}
-
-            <div className={`grid gap-3 ${isRazorpayConfigured && codGloballyEnabled ? "grid-cols-2" : "grid-cols-1"}`}>
+            <div className={`grid gap-3 ${isRazorpayConfigured ? "sm:grid-cols-2" : ""}`}>
               {isRazorpayConfigured && (
                 <button type="button" onClick={() => setPaymentMethod("ONLINE")}
                   className={`flex items-center gap-3 rounded-xl border-2 p-4 text-left transition-all ${paymentMethod === "ONLINE" ? "border-[#1d1a17] bg-[#f4efe7]" : "border-black/10 hover:border-black/20"}`}>
@@ -503,41 +511,23 @@ export default function CheckoutPage() {
                   </div>
                 </button>
               )}
-              {codGloballyEnabled && (
-                <button
-                  type="button"
-                  onClick={() => !codBlocked && setPaymentMethod("COD")}
-                  disabled={codBlocked}
-                  title={
-                    hasPrintBook
-                      ? "Cash on Delivery is unavailable for Print Books"
-                      : hasSpiralBinding
-                      ? "COD not available for Spiral Binding orders"
-                      : undefined
-                  }
-                  className={`flex items-center gap-3 rounded-xl border-2 p-4 text-left transition-all ${
-                    paymentMethod === "COD" ? "border-[#1d1a17] bg-[#f4efe7]" : "border-black/10 hover:border-black/20"
-                  } ${codBlocked ? "cursor-not-allowed opacity-40" : ""}`}
-                >
-                  <Truck size={20} className={paymentMethod === "COD" ? "text-[#1d1a17]" : "text-text-muted"} />
-                  <div>
-                    <p className="text-sm font-semibold text-text-primary">Cash on Delivery</p>
-                    {codBlocked ? (
-                      <p className="text-xs text-red-500 font-medium">
-                        {hasPrintBook ? "Unavailable for Print Books" : "Unavailable for Spiral Binding"}
-                      </p>
-                    ) : (
-                      <p className="text-xs text-emerald-600 font-medium">FREE · No extra charge</p>
-                    )}
-                  </div>
-                </button>
-              )}
+              <button type="button" onClick={() => setPaymentMethod("COD")} disabled={codBlocked}
+                className={`flex items-center gap-3 rounded-xl border-2 p-4 text-left transition-all disabled:cursor-not-allowed ${
+                  codBlocked ? "border-dashed border-black/10 bg-[#faf8f4]" : paymentMethod === "COD" ? "border-[#1d1a17] bg-[#f4efe7]" : "border-black/10 hover:border-black/20"
+                }`}>
+                <Truck size={20} className={`shrink-0 ${!codBlocked && paymentMethod === "COD" ? "text-[#1d1a17]" : "text-text-muted"}`} />
+                <div>
+                  <p className={`text-sm font-semibold ${codBlocked ? "text-text-muted" : "text-text-primary"}`}>Cash on Delivery</p>
+                  <p className={`text-xs ${
+                    codStatus.state === "available" ? "font-medium text-emerald-600" : codStatus.state === "unavailable" ? "font-medium text-red-500" : "text-text-secondary"
+                  }`}>
+                    {codStatus.message}
+                  </p>
+                </div>
+              </button>
             </div>
-            {!isRazorpayConfigured && codGloballyEnabled && !codBlocked && (
-              <p className="mt-2 text-xs text-text-muted">Online payment is currently unavailable. Cash on Delivery is available.</p>
-            )}
-            {!isRazorpayConfigured && !codGloballyEnabled && (
-              <p className="mt-2 text-xs text-red-500">No payment method is currently available. Please contact the store.</p>
+            {!isRazorpayConfigured && codStatus.state === "unavailable" && (
+              <p className="mt-2 text-xs text-red-500">Online payment is also unavailable right now. Please contact the store.</p>
             )}
           </section>
 
@@ -607,7 +597,7 @@ export default function CheckoutPage() {
 
               {/* Pincode fallback — collapsed by default; only relevant while we don't
                   yet have any location signal (autocomplete/GPS normally supply this). */}
-              {!preciseLocation && (
+              {(!preciseLocation || showPincodeFallback) && (
                 <div className="sm:col-span-2">
                   {!showPincodeFallback ? (
                     <button type="button" onClick={() => setShowPincodeFallback(true)}
@@ -746,11 +736,11 @@ export default function CheckoutPage() {
                   <p className="text-xs text-text-muted">Qty: {item.quantity}</p>
                   {item.bindingType !== "NONE" && (
                     <p className={`text-[10px] font-medium ${item.bindingType === "SPIRAL" ? "text-amber-600" : "text-gray-500"}`}>
-                      {item.bindingType === "SPIRAL" ? `Spiral Binding +${fmt(spiralPrice)}` : "Staple Binding"}
+                      {item.bindingType === "SPIRAL" ? `Spiral Binding ${spiralChargeFor(item.book, defaultSpiralPrice) > 0 ? `+${spiralChargeText(spiralChargeFor(item.book, defaultSpiralPrice), item.quantity, fmt)}` : "(Free)"}` : "Staple Binding"}
                     </p>
                   )}
                   <p className="text-sm font-medium text-[#8f2d22]">
-                    {fmt((Number(item.book.price) + (item.bindingType === "SPIRAL" ? spiralPrice : 0)) * item.quantity)}
+                    {fmt((Number(item.book.price) + (item.bindingType === "SPIRAL" ? spiralChargeFor(item.book, defaultSpiralPrice) : 0)) * item.quantity)}
                   </p>
                 </div>
               </div>
@@ -766,14 +756,14 @@ export default function CheckoutPage() {
                   <CheckCircle size={14} className="text-emerald-600 shrink-0" />
                   <div>
                     <p className="text-sm font-medium text-emerald-800">{appliedCoupon.coupon.code}</p>
-                    <p className="text-xs text-emerald-600">You save {fmt(discount)}</p>
+                    <p className="text-xs text-emerald-600">You save {fmt(discount)}{appliedCoupon.partial && " on eligible products in your cart"}</p>
                   </div>
                 </div>
                 <button type="button" onClick={() => { setAppliedCoupon(null); setCouponCode(""); }} className="rounded-full p-1 text-emerald-600 hover:bg-emerald-100"><X size={14} /></button>
               </div>
             ) : (
               <div className="flex gap-2">
-                <input type="text" value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                <input type="text" value={couponCode} onChange={(e) => { setCouponCode(e.target.value.toUpperCase()); setCouponError(""); }}
                   onKeyDown={(e) => e.key === "Enter" && handleApplyCoupon()}
                   placeholder="Enter coupon code"
                   className="flex-1 rounded-xl border border-black/10 bg-[#f8f4ee] px-4 py-2.5 text-sm uppercase outline-none focus:bg-white" />
@@ -815,7 +805,7 @@ export default function CheckoutPage() {
                       <span>+{fmt(deliveryCharge)}</span>
                     </div>
             )}
-            {discount > 0 && <div className="flex justify-between text-sm text-emerald-600"><span>Coupon Discount</span><span>-{fmt(discount)}</span></div>}
+            {discount > 0 && <div className="flex justify-between text-sm text-emerald-600"><span>Coupon Discount ({appliedCoupon?.coupon.code})</span><span>-{fmt(discount)}</span></div>}
             <div className="flex justify-between text-sm">
               <span className="text-text-muted">Payment</span>
               <span className={`font-medium ${paymentMethod === "COD" ? "text-amber-600" : "text-blue-600"}`}>

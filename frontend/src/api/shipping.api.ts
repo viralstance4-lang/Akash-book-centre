@@ -11,6 +11,7 @@ export interface ShippingSettings {
   prepaidDiscountValue: number;
   isShippingEnabled: boolean;
   isCodEnabled: boolean;
+  codRadiusKm: number;
   freeDeliveryThreshold: number;
   // Regional zone rates (added for checkout estimate)
   localZoneRate: number;
@@ -37,6 +38,7 @@ export const getShippingSettings = async (): Promise<ShippingSettings> => {
     prepaidDiscountValue:  c.prepaidDiscountValue ?? 0,
     isShippingEnabled:     c.isShippingEnabled,
     isCodEnabled:          c.isCodEnabled ?? true,
+    codRadiusKm:           c.codRadiusKm ?? 3,
     freeDeliveryThreshold: c.freeDeliveryThreshold,
     localZoneRate:         c.localZoneRate        ?? 50,
     northEastRate:         c.northEastRate        ?? 80,
@@ -64,6 +66,7 @@ export interface ShippingConfig {
   id:                    string;
   isShippingEnabled:     boolean;
   isCodEnabled:          boolean;
+  codRadiusKm:           number;
   distanceThreshold:     number;
   perKmRate:             number;
   freeDeliveryThreshold: number;

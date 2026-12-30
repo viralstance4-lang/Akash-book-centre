@@ -1,5 +1,5 @@
 import prisma from "../../lib/prisma";
-import { uploadImage, deleteImage } from "../../lib/cloudinary";
+import { uploadImage, deleteImage } from "../../lib/imagekit";
 
 const SUBCATEGORY_FIELDS = {
   id: true, name: true, slug: true, categoryId: true, imageUrl: true,

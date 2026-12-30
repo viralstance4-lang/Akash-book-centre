@@ -1,18 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AxiosError } from "axios";
-import { ArrowLeft, BookOpen, ChevronLeft, ChevronRight, MapPin, Package, RefreshCw, Shield, ShoppingBag, Star, Truck, X, Zap, ZoomIn } from "lucide-react";
+import { ArrowLeft, BookOpen, ChevronLeft, ChevronRight, MapPin, Package, RefreshCw, Share2, Shield, ShoppingBag, Star, Truck, X, Zap, ZoomIn } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import ShareProductDialog from "../../components/ui/ShareProductDialog";
 import { getBook, getBooks } from "../../api/books.api";
 import { addToCart, getCart } from "../../api/cart.api";
 import { createReview, getBookReviews } from "../../api/reviews.api";
 import { getSettings } from "../../api/settings.api";
-import { previewShippingCharge } from "../../api/shipping.api";
+import { getCodStatus } from "../../utils/codEligibility";
+import { spiralChargeFor, spiralChargeText } from "../../utils/spiralCharge";
+import { getShippingSettings, previewShippingCharge } from "../../api/shipping.api";
 import { geocodePincode } from "../../components/checkout/AddressAutocomplete";
 import { SHOP, haversineKm } from "../../utils/deliveryUtils";
-import { optimizeImage } from "../../utils/cloudinaryImage";
+import { optimizeImage } from "../../utils/optimizeImage";
 import { useAuthStore } from "../../store/auth.store";
-import BookCard from "../../components/ui/BookCard";
+import BookSlider from "../../components/ui/BookSlider";
 import type { ApiErrorResponse } from "../../types";
 
 const formatPrice = (price: number) =>
@@ -36,6 +39,7 @@ export default function BookDetailPage() {
 
   const [pincode, setPincode] = useState("");
   const [pincodeMsg, setPincodeMsg] = useState("");
+  const [pincodeDistanceKm, setPincodeDistanceKm] = useState<number | null>(null);
   const [pincodeChecking, setPincodeChecking] = useState(false);
   const [activeTab, setActiveTab] = useState<"details" | "reviews">("details");
   const [qty, setQty] = useState(1);
@@ -46,12 +50,14 @@ export default function BookDetailPage() {
   const [bindingType, setBindingType] = useState<"NONE" | "SPIRAL" | "STAPLE">("NONE");
   const [reviewForm, setReviewForm] = useState({ rating: 5, title: "", comment: "" });
   const [reviewSuccess, setReviewSuccess] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
   const [cartError, setCartError] = useState("");
 
   const { data: cartData } = useQuery({ queryKey: ["cart"], queryFn: getCart, enabled: isAuthenticated });
   const { data, error, isLoading, isError } = useQuery({ queryKey: ["book", id], queryFn: () => getBook(id!), enabled: Boolean(id) });
   const { data: settingsData } = useQuery({ queryKey: ["site-settings"], queryFn: getSettings });
-  const spiralBindingPrice = Number(settingsData?.data?.spiralBindingPrice ?? 30);
+  const { data: shippingSettings } = useQuery({ queryKey: ["shipping-settings"], queryFn: getShippingSettings });
+  const spiralBindingPrice = spiralChargeFor(data?.data, settingsData?.data?.spiralBindingPrice);
 
   const { data: reviewsData, refetch: refetchReviews } = useQuery({
     queryKey: ["book-reviews", id],
@@ -76,7 +82,7 @@ export default function BookDetailPage() {
 
   const { data: relatedBooksData } = useQuery({
     queryKey: ["related-books", data?.data?.category?.slug, id],
-    queryFn: () => getBooks({ category: data?.data?.category?.slug, limit: 6 }),
+    queryFn: () => getBooks({ category: data?.data?.category?.slug, limit: 18 }),
     enabled: Boolean(data?.data?.category?.slug),
   });
 
@@ -97,7 +103,7 @@ export default function BookDetailPage() {
   const bindingOptions = useMemo(() => {
     const opts: Array<{ value: "STAPLE" | "SPIRAL"; label: string; sub: string }> = [];
     if (allowStapleBinding) opts.push({ value: "STAPLE", label: "Staple Binding", sub: "Standard · No extra charge" });
-    if (allowSpiralBinding) opts.push({ value: "SPIRAL", label: "Spiral Binding", sub: `Premium · +${formatPrice(spiralBindingPrice)}` });
+    if (allowSpiralBinding) opts.push({ value: "SPIRAL", label: "Spiral Binding", sub: spiralBindingPrice > 0 ? `Premium · +${formatPrice(spiralBindingPrice)}` : "Premium · No extra charge" });
     return opts;
   }, [allowStapleBinding, allowSpiralBinding, spiralBindingPrice]);
 
@@ -165,10 +171,19 @@ export default function BookDetailPage() {
     } catch { /* error shown via addToCartMutation.error */ }
   };
 
+  const codStatus = getCodStatus({
+    isCodEnabled:     shippingSettings?.isCodEnabled ?? false,
+    radiusKm:         shippingSettings?.codRadiusKm ?? 3,
+    hasPrintBook:     Boolean(book?.isPrintBook),
+    hasSpiralBinding: bindingType === "SPIRAL",
+    distanceKm:       pincodeDistanceKm,
+  });
+
   const checkPincode = async () => {
     if (!/^[1-9]\d{5}$/.test(pincode)) { setPincodeMsg("Please enter a valid 6-digit pincode"); return; }
     setPincodeChecking(true);
     setPincodeMsg("");
+    setPincodeDistanceKm(null);
     try {
       const place = await geocodePincode(pincode);
       if (place.lat == null || place.lng == null) throw new Error("No coordinates for pincode");
@@ -185,9 +200,10 @@ export default function BookDetailPage() {
       const km = Math.round(distanceKm * 10) / 10;
       setPincodeMsg(
         result.charge > 0
-          ? `✅ Deliverable to ${pincode} (${km} km away) — ₹${result.charge} delivery charge, Cash on Delivery available.`
-          : `✅ Free delivery to ${pincode} (${km} km away) — Cash on Delivery available.`,
+          ? `✅ Delivery to ${pincode} (${km} km away): ₹${result.charge} delivery charge.`
+          : `✅ Free delivery to ${pincode} (${km} km away).`,
       );
+      setPincodeDistanceKm(distanceKm);
     } catch {
       setPincodeMsg("❌ We couldn't verify delivery for this pincode. Please check it or contact us.");
     } finally {
@@ -422,12 +438,19 @@ export default function BookDetailPage() {
 
         {/* Right — Info */}
         <div className="min-w-0 space-y-4">
-          {/* Category tag */}
-          {book.category?.name && (
-            <span className="inline-block rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
-              {book.category.name}
-            </span>
-          )}
+          {/* Category tag + share */}
+          <div className="flex items-center justify-between gap-3">
+            {book.category?.name && (
+              <span className="inline-block rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
+                {book.category.name}
+              </span>
+            )}
+            <button type="button" onClick={() => setIsSharing(true)}
+              className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full border border-black/10 bg-white px-4 py-2 text-xs font-semibold text-text-primary transition-colors hover:bg-[#f4efe7]">
+              <Share2 size={14} /> Share
+            </button>
+          </div>
+          {isSharing && <ShareProductDialog key={book.id} book={book} onClose={() => setIsSharing(false)} />}
 
           {/* Title */}
           <h1 className="font-serif text-2xl leading-snug text-text-primary sm:text-3xl lg:text-[2rem]">
@@ -486,9 +509,9 @@ export default function BookDetailPage() {
                   </button>
                 ))}
               </div>
-              {bindingType === "SPIRAL" && (
+              {bindingType === "SPIRAL" && spiralBindingPrice > 0 && (
                 <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">
-                  ₹{spiralBindingPrice} spiral binding charge will be added to your order.
+                  Spiral binding charge: {spiralChargeText(spiralBindingPrice, qty, formatPrice)}{qty === 1 && " per copy"}
                 </p>
               )}
             </div>
@@ -535,7 +558,7 @@ export default function BookDetailPage() {
               <p className="text-sm font-medium text-text-primary">Check Delivery & Cash on Delivery</p>
             </div>
             <div className="flex gap-2">
-              <input type="text" value={pincode} onChange={(e) => { setPincode(e.target.value.replace(/\D/g, "").slice(0, 6)); setPincodeMsg(""); }}
+              <input type="text" value={pincode} onChange={(e) => { setPincode(e.target.value.replace(/\D/g, "").slice(0, 6)); setPincodeMsg(""); setPincodeDistanceKm(null); }}
                 placeholder="Enter 6-digit pincode"
                 className="flex-1 rounded-xl border border-black/10 bg-white px-4 py-2.5 text-sm outline-none focus:border-black/20" />
               <button type="button" onClick={checkPincode} disabled={pincodeChecking}
@@ -544,6 +567,12 @@ export default function BookDetailPage() {
               </button>
             </div>
             {pincodeMsg && <p className="mt-2 text-xs text-text-muted">{pincodeMsg}</p>}
+            {pincodeDistanceKm !== null && shippingSettings && (
+              <p className={`mt-1 text-xs font-medium ${codStatus.state === "available" ? "text-emerald-600" : "text-red-500"}`}>
+                {codStatus.state === "available" ? "✅" : "❌"} Cash on Delivery: {codStatus.message}
+                {codStatus.state === "available" && " Confirmed with your full address at checkout."}
+              </p>
+            )}
           </div>
 
           {/* Stock status */}
@@ -716,15 +745,12 @@ export default function BookDetailPage() {
               View all
             </Link>
           </div>
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-            {relatedBooks.slice(0, 6).map((relatedBook) => (
-              <BookCard key={relatedBook.id} book={relatedBook}
-                onAddToCart={() => { if (!isAuthenticated) { navigate("/login"); return; } addToCartMutation.mutate(relatedBook.id); }}
-                isInCart={cartBookIds.has(relatedBook.id)}
-                cartQuantity={cartBookIds.get(relatedBook.id) ?? 0}
-                isAddingToCart={addToCartMutation.isPending && addToCartMutation.variables === relatedBook.id} />
-            ))}
-          </div>
+          <BookSlider
+            books={relatedBooks}
+            onAddToCart={(b) => { if (!isAuthenticated) { navigate("/login"); return; } addToCartMutation.mutate(b.id); }}
+            cartBookIds={cartBookIds}
+            addingBookId={addToCartMutation.isPending ? addToCartMutation.variables : null}
+          />
         </section>
       )}
     </div>

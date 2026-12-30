@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PDFDocument } from "pdf-lib";
 
 export const createPrintSettingsSchema = z.object({
   // ── New independent B&W / Color pricing ───────────────────────────────────
@@ -113,35 +114,26 @@ export function calculateEstimatedMinutes(totalPages: number): number {
 }
 
 /**
- * Count PDF pages from a raw buffer using two complementary methods:
+ * Count PDF pages by actually parsing the document's page tree with pdf-lib.
  *
- * Method 1 — /Count N in the Pages dictionary tree:
- *   The root /Pages object stores the total leaf-page count as /Count N.
- *   Taking the maximum across all /Count occurrences gives the root value.
+ * The previous regex scan (/Count N and /Type /Page) over-counted PDFs that
+ * were saved with incremental updates (old + new page objects both remain in
+ * the file) and PDFs with bookmarks (outline items also carry /Count) — e.g.
+ * a 21-page file was billed as 40 pages.
  *
- * Method 2 — /Type /Page dictionary entries:
- *   Each page object in an uncompressed PDF contains /Type /Page.
- *   Works as a fallback when /Count is inside a compressed object stream.
- *
- * Returns 0 when neither method detects pages (e.g. encrypted/corrupted PDF).
+ * Returns 0 when the PDF cannot be parsed (encrypted/corrupted) so the caller
+ * can fall back to the client-side pdf.js count.
  */
-export function countPdfPagesFromBuffer(buffer: Buffer): number {
-  const content = buffer.toString("latin1");
-
-  // Method 1: highest /Count value == root page tree count
-  const countMatches: number[] = [];
-  const countRegex = /\/Count\s+(\d+)/g;
-  let m: RegExpExecArray | null;
-  // eslint-disable-next-line no-cond-assign
-  while ((m = countRegex.exec(content)) !== null) {
-    const n = parseInt(m[1], 10);
-    if (Number.isFinite(n) && n > 0) countMatches.push(n);
+export async function countPdfPagesFromBuffer(buffer: Buffer): Promise<number> {
+  try {
+    const doc = await PDFDocument.load(buffer, {
+      ignoreEncryption: true,
+      updateMetadata:   false,
+      throwOnInvalidObject: false,
+    });
+    const count = doc.getPageCount();
+    return Number.isFinite(count) && count > 0 ? count : 0;
+  } catch {
+    return 0;
   }
-  const maxCount = countMatches.length > 0 ? Math.max(...countMatches) : 0;
-
-  // Method 2: explicit /Type /Page dictionary entries
-  const directPages = (content.match(/\/Type[\s\0]*\/Page[^s]/g) ?? []).length;
-
-  const detected = Math.max(maxCount, directPages);
-  return detected > 0 ? detected : 0;
 }

@@ -11,6 +11,7 @@ export async function getPublicShippingConfig(_req: Request, res: Response, next
     res.json({
       isShippingEnabled:     row.isShippingEnabled,
       isCodEnabled:          row.isCodEnabled,
+      codRadiusKm:           row.codRadiusKm,
       distanceThreshold:     Number(row.distanceThreshold),
       perKmRate:             Number(row.perKmRate),
       freeDeliveryThreshold: Number(row.freeDeliveryThreshold),
@@ -50,6 +51,7 @@ export async function getAdminShippingConfig(_req: Request, res: Response, next:
       id:                    row.id,
       isShippingEnabled:     row.isShippingEnabled,
       isCodEnabled:          row.isCodEnabled,
+      codRadiusKm:           row.codRadiusKm,
       distanceThreshold:     Number(row.distanceThreshold),
       perKmRate:             Number(row.perKmRate),
       freeDeliveryThreshold: Number(row.freeDeliveryThreshold),
@@ -78,6 +80,7 @@ export async function updateAdminShippingConfig(req: Request, res: Response, nex
       id:                    row.id,
       isShippingEnabled:     row.isShippingEnabled,
       isCodEnabled:          row.isCodEnabled,
+      codRadiusKm:           row.codRadiusKm,
       distanceThreshold:     Number(row.distanceThreshold),
       perKmRate:             Number(row.perKmRate),
       freeDeliveryThreshold: Number(row.freeDeliveryThreshold),

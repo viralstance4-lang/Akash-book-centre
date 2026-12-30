@@ -1,5 +1,5 @@
 import type { RequestHandler } from "express";
-import { uploadImage } from "../../lib/cloudinary";
+import { uploadImage } from "../../lib/imagekit";
 import {
   createCategory  as createCategoryService,
   createSubcategory as createSubcategoryService,

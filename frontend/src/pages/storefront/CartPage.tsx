@@ -4,7 +4,8 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { getCart, removeCartItem, updateCartItem } from "../../api/cart.api";
 import { getSettings } from "../../api/settings.api";
-import { optimizeImage } from "../../utils/cloudinaryImage";
+import { spiralChargeFor, spiralChargeText } from "../../utils/spiralCharge";
+import { optimizeImage } from "../../utils/optimizeImage";
 
 const formatPrice = (value: number) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(value);
@@ -15,7 +16,7 @@ export default function CartPage() {
 
   const { data, isLoading } = useQuery({ queryKey: ["cart"], queryFn: getCart });
   const { data: settingsData } = useQuery({ queryKey: ["site-settings"], queryFn: getSettings });
-  const spiralPrice = Number(settingsData?.data?.spiralBindingPrice ?? 30);
+  const spiralPriceFor = (book: Parameters<typeof spiralChargeFor>[0]) => spiralChargeFor(book, settingsData?.data?.spiralBindingPrice);
 
   const updateQuantityMutation = useMutation({
     mutationFn: ({ bookId, quantity }: { bookId: string; quantity: number }) => updateCartItem(bookId, quantity),
@@ -30,7 +31,7 @@ export default function CartPage() {
   const cart = data?.data;
   const items = cart?.items ?? [];
   const subtotal = items.reduce((sum, item) => sum + Number(item.book.price) * item.quantity, 0);
-  const bindingTotal = items.reduce((sum, item) => sum + (item.bindingType === "SPIRAL" ? spiralPrice : 0), 0);
+  const bindingTotal = items.reduce((sum, item) => sum + (item.bindingType === "SPIRAL" ? spiralPriceFor(item.book) * item.quantity : 0), 0);
   const total = subtotal + bindingTotal;
   const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
 
@@ -97,14 +98,14 @@ export default function CartPage() {
                           ? "bg-amber-50 text-amber-700"
                           : "bg-gray-100 text-gray-600"
                       }`}>
-                        {item.bindingType === "SPIRAL" ? `Spiral Binding (+${formatPrice(spiralPrice)})` : "Staple Binding"}
+                        {item.bindingType === "SPIRAL" ? `Spiral Binding (${spiralPriceFor(item.book) > 0 ? `+${spiralChargeText(spiralPriceFor(item.book), item.quantity, formatPrice)}` : "Free"})` : "Staple Binding"}
                       </span>
                     )}
                   </div>
 
                   <div className="flex items-center justify-between gap-2">
                     <p className="font-serif text-base text-[#8f2d22] sm:text-xl">
-                      {formatPrice(Number(item.book.price) + (item.bindingType === "SPIRAL" ? spiralPrice : 0))}
+                      {formatPrice(Number(item.book.price) + (item.bindingType === "SPIRAL" ? spiralPriceFor(item.book) : 0))}
                     </p>
 
                     <div className="flex items-center gap-2">

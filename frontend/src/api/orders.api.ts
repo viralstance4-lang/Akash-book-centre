@@ -8,6 +8,7 @@ export const placeOrder = async (
   deliveryType?: "FREE" | "PAID",
   customerLatitude?: number | null,
   customerLongitude?: number | null,
+  couponCode?: string,
 ) => {
   const response = await api.post<ApiSuccessResponse<Order>>("/orders", {
     shippingAddress,
@@ -16,6 +17,7 @@ export const placeOrder = async (
     deliveryType,
     customerLatitude: customerLatitude ?? undefined,
     customerLongitude: customerLongitude ?? undefined,
+    couponCode,
   });
   return response.data;
 };

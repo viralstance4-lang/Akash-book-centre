@@ -6,6 +6,7 @@ import logger from "../../config/logger";
 import { sendAdminOrderNotification, sendInvoiceNotification, sendOrderInvoice } from "../../lib/email";
 import { generateInvoicePdf } from "../../lib/invoice";
 import prisma from "../../lib/prisma";
+import { ensureCouponClaimed, releaseCouponForOrder } from "../coupons/coupons.service";
 
 // Webhook-driven confirmation for the `payment.captured` event — the safety net for
 // when a customer's browser/connection drops after Razorpay captures the charge but
@@ -36,7 +37,10 @@ export const confirmCapturedPayment = async (razorpayOrderId: string, razorpayPa
       data:  { status: "CONFIRMED" },
     });
 
-    if (orderUpdate.count > 0) confirmedOrderId = payment.orderId;
+    if (orderUpdate.count > 0) {
+      confirmedOrderId = payment.orderId;
+      await ensureCouponClaimed(tx, await tx.order.findUniqueOrThrow({ where: { id: payment.orderId } }));
+    }
   });
 
   if (confirmedOrderId) {
@@ -85,6 +89,7 @@ export const handlePaymentFailedWebhook = async (razorpayOrderId: string) => {
       data:  { status: "CANCELLED" },
     });
     if (orderUpdate.count === 0) return;
+    await releaseCouponForOrder(tx, payment.orderId);
 
     for (const item of payment.order.items) {
       await tx.book.update({ where: { id: item.bookId }, data: { stock: { increment: item.quantity } } });
@@ -172,6 +177,7 @@ export const verifyPayment = async (
             status: "CANCELLED",
           },
         });
+        await releaseCouponForOrder(tx, payment.orderId);
       }
     });
 
@@ -219,6 +225,10 @@ export const verifyPayment = async (
     }),
   ]);
 
+  await prisma.$transaction((tx) => ensureCouponClaimed(tx, updatedOrder)).catch((err) =>
+    logger.error({ err: (err as Error).message, orderId: updatedOrder.id }, "[COUPON] Could not record coupon use"),
+  );
+
   // Send invoice emails after successful payment
   const customerEmail   = (updatedOrder as any).customerEmail ?? undefined;
   const shippingAddress = (updatedOrder as any).shippingAddress ?? {};
@@ -232,6 +242,7 @@ export const verifyPayment = async (
     orderId:       updatedOrder.id,
     items: updatedOrder.items.map((i) => ({
       title:        i.book.title,
+      imageUrl:     i.book.coverImageUrl,
       quantity:     i.quantity,
       price:        Number(i.priceAtPurchase),
       bindingType:  (i as any).bindingType  ?? "NONE",
@@ -274,6 +285,7 @@ export const verifyPayment = async (
           shippingAddress,
           items: updatedOrder.items.map((i) => ({
             name:         i.book.title,
+            imageUrl:     i.book.coverImageUrl,
             quantity:     i.quantity,
             unitPrice:    Number(i.priceAtPurchase),
             bindingType:  (i as any).bindingType  ?? "NONE",

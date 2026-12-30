@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { BookOpen, Search, SlidersHorizontal, X } from "lucide-react";
 import BookCard from "./BookCard";
 import { SkeletonGrid } from "./SkeletonLoader";
+import { useBookSearch } from "../../hooks/useBookSearch";
+import { useHistoryState } from "../../hooks/useHistoryState";
 import type { Book } from "../../types";
 
 const MAX_PRICE = 5000;
@@ -49,26 +51,24 @@ export default function ProductListingGrid({
   enablePriceFilter = true,
   columns = 3,
 }: Props) {
-  const [search, setSearch]               = useState("");
-  const [sort, setSort]                   = useState<SortOption>("default");
-  const [minPrice, setMinPrice]           = useState("");
-  const [maxPrice, setMaxPrice]           = useState("");
+  const [search, setSearch]               = useHistoryState("search", "");
+  const [sort, setSort]                   = useHistoryState<SortOption>("sort", "default");
+  const [minPrice, setMinPrice]           = useHistoryState("minPrice", "");
+  const [maxPrice, setMaxPrice]           = useHistoryState("maxPrice", "");
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
-  const [page, setPage]                   = useState(1);
+  const [page, setPage]                   = useHistoryState("page", 1);
 
   const filterCount     = [minPrice !== "", maxPrice !== ""].filter(Boolean).length;
   const hasActiveFilters = search.trim() !== "" || filterCount > 0 || sort !== "default";
 
+  const { results: searched, isSearching, isError: searchFailed } = useBookSearch(books, search);
   const filtered = useMemo(() => {
-    const q   = search.trim().toLowerCase();
     const min = minPrice ? Number(minPrice) : undefined;
     const max = maxPrice ? Number(maxPrice) : undefined;
 
-    const result = books.filter((book) => {
-      const matchesSearch = !q || [book.title, book.author, book.isbn, book.description]
-        .some((v) => v?.toLowerCase().includes(q));
+    const result = searched.filter((book) => {
       const price = Number(book.price);
-      return matchesSearch && (min === undefined || price >= min) && (max === undefined || price <= max);
+      return (min === undefined || price >= min) && (max === undefined || price <= max);
     });
 
     switch (sort) {
@@ -77,7 +77,7 @@ export default function ProductListingGrid({
       case "newest":     return [...result].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
       default:           return result;
     }
-  }, [books, search, minPrice, maxPrice, sort]);
+  }, [searched, minPrice, maxPrice, sort]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const curPage     = Math.min(page, totalPages);
@@ -189,11 +189,13 @@ export default function ProductListingGrid({
       </div>
 
       {/* Grid / empty */}
-      {visible.length === 0 ? (
+      {isSearching ? (
+        <SkeletonGrid count={pageSize} />
+      ) : visible.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-black/10 bg-white px-6 py-16 text-center text-text-muted">
           <BookOpen size={32} strokeWidth={1.2} />
-          <p className="font-serif text-xl text-text-primary">No books found</p>
-          <p className="text-sm">Try adjusting your search or filters.</p>
+          <p className="font-serif text-xl text-text-primary">{searchFailed ? "Search isn't available right now" : "No books found"}</p>
+          <p className="text-sm">{searchFailed ? "Please try again in a moment." : "Try adjusting your search or filters."}</p>
           {hasActiveFilters && (
             <button type="button" onClick={resetFilters}
               className="mt-2 rounded-full border border-black/10 px-4 py-2 text-sm transition-all hover:bg-[#f4efe7]">

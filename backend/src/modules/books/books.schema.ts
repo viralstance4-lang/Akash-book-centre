@@ -47,9 +47,25 @@ const uuidArrayField = z
     return [val];
   });
 
+// Left out → unchanged, empty → null (use the site default), otherwise whole rupees (0 = free).
+const spiralChargeField = z.string().trim().optional().transform((value, ctx) => {
+  if (value === undefined) return undefined;
+  if (value === "") return null;
+  if (!/^\d{1,5}$/.test(value)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Spiral binding charge must be a whole number from 0 to 99999" });
+    return z.NEVER;
+  }
+  return Number(value);
+});
+
+// Limits match the Book table's column sizes, so an over-long value gets a clear
+// message instead of a database error.
+const titleField  = z.string().min(1, "Title is required").max(1000, "Title is too long — maximum 1000 characters");
+const authorField = z.string().min(1, "Author is required").max(255, "Author is too long — maximum 255 characters");
+
 export const createBookSchema = z.object({
-  title:        z.string().min(1, "Title is required"),
-  author:       z.string().min(1, "Author is required"),
+  title:        titleField,
+  author:       authorField,
   isbn:         z.string().trim().min(1, "ISBN is required"),
   description:  z.string().optional(),
   price:        stringToNumber("Price").refine((val) => val > 0, "Price must be greater than 0"),
@@ -62,6 +78,7 @@ export const createBookSchema = z.object({
   isPrintBook:        stringToBoolean("isPrintBook").default(false),
   allowStapleBinding: stringToBoolean("Allow staple binding").default(false),
   allowSpiralBinding: stringToBoolean("Allow spiral binding").default(false),
+  spiralBindingCharge: spiralChargeField,
   isOutOfStock:       stringToBoolean("Out of Stock").default(false),
   height:       optionalStringToNumber("Height"),
   length:       optionalStringToNumber("Length"),
@@ -70,8 +87,8 @@ export const createBookSchema = z.object({
 });
 
 export const updateBookSchema = z.object({
-  title:        z.string().min(1).optional(),
-  author:       z.string().min(1).optional(),
+  title:        titleField.optional(),
+  author:       authorField.optional(),
   isbn:         z.string().trim().min(1).optional(),
   description:  z.string().optional(),
   price:        stringToNumber("Price").refine((val) => val > 0, "Price must be greater than 0").optional(),
@@ -84,6 +101,7 @@ export const updateBookSchema = z.object({
   isPrintBook:        stringToBoolean("isPrintBook"),
   allowStapleBinding: stringToBoolean("Allow staple binding"),
   allowSpiralBinding: stringToBoolean("Allow spiral binding"),
+  spiralBindingCharge: spiralChargeField,
   isOutOfStock:       stringToBoolean("Out of Stock"),
   height:       optionalStringToNumber("Height"),
   length:       optionalStringToNumber("Length"),
@@ -97,14 +115,19 @@ export const updateStockSchema = z.object({
 });
 
 export const getBooksQuerySchema = z.object({
-  q:            z.string().optional(),
+  q:            z.string().max(200).optional(),
   category:     z.string().optional(),
   categoryId:   z.string().uuid().optional(),
   subcategory:  z.string().optional(),
+  subcategoryId: z.string().uuid().optional(),
   author:       z.string().optional(),
   minPrice:     optionalStringToNumber("Minimum price"),
   maxPrice:     optionalStringToNumber("Maximum price"),
   maxStock:     optionalStringToNumber("Maximum stock"),
   page:         optionalStringToNumber("Page").pipe(z.number().default(1)),
   limit:        optionalStringToNumber("Limit").pipe(z.number().default(10)),
+});
+
+export const searchBooksQuerySchema = z.object({
+  q: z.string().trim().min(1).max(200),
 });

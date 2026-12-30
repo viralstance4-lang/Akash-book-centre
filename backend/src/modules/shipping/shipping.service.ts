@@ -1,4 +1,5 @@
 import prisma from "../../lib/prisma";
+import { haversineKm, STORE_LOCATION } from "./distance.service";
 import type { StateRate, UpdateShippingConfigInput } from "./shipping.schema";
 
 // ─── Zone maps ───────────────────────────────────────────────────────────────
@@ -248,6 +249,28 @@ export class ShippingService {
         zone:             zoneLabel,
       },
     };
+  }
+
+  /**
+   * Why Cash on Delivery can't be used for this delivery, or null when it can.
+   * Uses the straight-line distance, the same measure the storefront shows. The PIN
+   * must also belong to Delhi NCR, so a map pin near the store can't be combined
+   * with an address elsewhere.
+   */
+  static codBlockReason(
+    settings: { isCodEnabled: boolean; codRadiusKm: number },
+    destination: { lat?: number; lng?: number; pincode?: string },
+  ): string | null {
+    if (!settings.isCodEnabled) return "Cash on Delivery is currently unavailable. Please use online payment.";
+    const { lat, lng, pincode } = destination;
+    if (typeof lat !== "number" || typeof lng !== "number") {
+      return "We couldn't confirm your location for Cash on Delivery. Please select your address from the suggestions, or pay online.";
+    }
+    const isNear = haversineKm(STORE_LOCATION.lat, STORE_LOCATION.lng, lat, lng) <= settings.codRadiusKm;
+    if (!isNear || ShippingService.detectZone(undefined, undefined, pincode) !== "LOCAL_DELHI_NCR") {
+      return `Cash on Delivery is only available within ${settings.codRadiusKm} km of our store. Please use online payment.`;
+    }
+    return null;
   }
 
   // ── DB helpers ─────────────────────────────────────────────────────────────

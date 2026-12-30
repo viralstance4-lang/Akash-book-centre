@@ -4,10 +4,11 @@ import type { ApiSuccessResponse } from "../types";
 export type MediaResourceType = "image" | "video";
 
 export type MediaItem = {
+  /** ImageKit file id */
   publicId: string;
+  name: string;
   url: string;
   resourceType: string;
-  format: string;
   bytes: number;
   width: number | null;
   height: number | null;
@@ -19,7 +20,6 @@ export type MediaItem = {
 export type MediaPage = {
   items: MediaItem[];
   nextCursor: string | null;
-  totalCount: number | null;
 };
 
 export type MediaSort = "asc" | "desc";
@@ -41,33 +41,28 @@ export const getMedia = async ({ type, cursor, sort, dateFrom, dateTo }: GetMedi
   return response.data;
 };
 
-export const deleteMedia = async (publicId: string, type: MediaResourceType) => {
+export const deleteMedia = async (publicId: string) => {
   const response = await api.delete<ApiSuccessResponse<null>>(
     `/admin/media/${encodeURIComponent(publicId)}`,
-    { params: { type } },
   );
   return response.data;
 };
 
 export type BulkDeleteResult = { deleted: string[]; notFound: string[] };
 
-export const bulkDeleteMedia = async (publicIds: string[], type: MediaResourceType) => {
+export const bulkDeleteMedia = async (publicIds: string[]) => {
   const response = await api.post<ApiSuccessResponse<BulkDeleteResult>>("/admin/media/bulk-delete", {
     publicIds,
-    type,
   });
   return response.data;
 };
 
 export type MediaUsage = {
-  plan: string;
   storageBytes: number;
+  storageIncludedBytes: number;
+  /** This calendar month */
   bandwidthBytes: number;
-  resourceCount: number;
-  creditsUsed?: number;
-  creditsLimit?: number;
-  creditsUsedPercent?: number;
-  lastUpdated?: string;
+  bandwidthIncludedBytes: number;
 };
 
 export const getMediaUsage = async () => {

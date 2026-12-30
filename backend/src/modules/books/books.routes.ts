@@ -3,7 +3,7 @@ import { Router } from "express";
 import authMiddleware, { requireAdmin } from "../../middleware/auth.middleware";
 import validate from "../../middleware/validate";
 import {
-  createBook, deleteBook, getBook, listBooks,
+  createBook, deleteBook, getBook, listBooks, searchBooks,
   updateBook, updateBookStock, addBookImages, deleteBookImage, reorderBookImages,
 } from "./books.controller";
 import { createBookSchema, updateBookSchema, updateStockSchema } from "./books.schema";
@@ -13,6 +13,7 @@ export const adminBooksRouter = Router();
 const upload = multer({ storage: multer.memoryStorage() });
 
 booksRouter.get("/", listBooks);
+booksRouter.get("/search", searchBooks); // must stay above /:id
 booksRouter.get("/:id", getBook);
 
 const adminMw = [authMiddleware, requireAdmin] as const;

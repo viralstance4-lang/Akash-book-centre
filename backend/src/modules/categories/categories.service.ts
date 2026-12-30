@@ -1,5 +1,5 @@
 import AppError from "../../lib/AppError";
-import { deleteImage } from "../../lib/cloudinary";
+import { deleteImage } from "../../lib/imagekit";
 import prisma from "../../lib/prisma";
 
 const createSlug = (value: string) =>
@@ -100,7 +100,7 @@ export const updateCategory = async (
   }
 
   // Replacing the image: a new one has already been uploaded (imagePublicId
-  // differs from what's on file) — clean up the old Cloudinary asset once the
+  // differs from what's on file) — clean up the old ImageKit asset once the
   // swap is saved, and roll back the freshly uploaded one if the DB write fails.
   const isNewImage = data.imagePublicId !== undefined && data.imagePublicId !== existing.imagePublicId;
 
@@ -125,7 +125,7 @@ export const deleteCategory = async (id: string) => {
   if (!existing) throw new AppError("Category not found", 404, "CATEGORY_NOT_FOUND");
 
   // Subcategories cascade-delete at the DB level (schema onDelete: Cascade) —
-  // grab their images first so Cloudinary cleanup still happens after the cascade.
+  // grab their images first so ImageKit cleanup still happens after the cascade.
   const subcategories = await prisma.subcategory.findMany({
     where: { categoryId: id },
     select: { imagePublicId: true },

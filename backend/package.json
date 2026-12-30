@@ -16,11 +16,12 @@
   "type": "commonjs",
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1110.0",
+    "@aws-sdk/s3-request-presigner": "^3.1110.0",
     "@prisma/adapter-pg": "^7.5.0",
     "@prisma/client": "^7.5.0",
     "@types/pdfkit": "^0.17.6",
+    "archiver": "^7.0.1",
     "bcryptjs": "^3.0.3",
-    "cloudinary": "^2.9.0",
     "compression": "^1.8.2",
     "cors": "^2.8.6",
     "express": "^5.2.1",
@@ -29,6 +30,7 @@
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.1.1",
     "nodemailer": "^8.0.10",
+    "pdf-lib": "^1.17.1",
     "pdfkit": "^0.18.0",
     "pg": "^8.20.0",
     "pino": "^10.3.1",
@@ -39,6 +41,7 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@types/archiver": "^6.0.4",
     "@types/bcryptjs": "^2.4.6",
     "@types/compression": "^1.8.1",
     "@types/cors": "^2.8.19",
